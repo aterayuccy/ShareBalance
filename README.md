@@ -1,27 +1,25 @@
-# ShareBalance
+# Share Balance
 
 [Live app](https://sharebalance.alwaysdata.net/) · [GitHub repository](https://github.com/aterayuccy/ShareBalance)
 
-Search and add multiple stocks in the left settings panel, then enter target weights and existing shares in the right rebalancing table. Select TWD or USD as the valuation currency and enter a signed cash change in that same currency. Positive cash adds funds, negative cash withdraws funds, and zero rebalances existing holdings only. Current and adjusted portfolio values, stock values, and target values use the selected currency. Stock prices stay in their quoted currencies; the table shows each stock currency's exchange rate into the selected currency. Prices and exchange rates are fetched when a stock is added and can be refreshed with the update button. No account is required. Target weights must total 100%. Results update automatically and show fractional share estimates, as in the original rebalancing step. Fees and taxes are excluded.
+Calculate how many shares to buy or sell to reach your desired allocation. Add stocks, enter the shares you hold and give each stock a desired weight. Weights must add up to 100%. Enter a positive cash amount for a deposit, a negative amount for a withdrawal or zero to rebalance your existing holdings.
 
-Inputs remain only in the current page session and reset when the page reloads. The former fundamental scoring and automatic weight allocation interface has been removed.
+Choose TWD or USD to value the portfolio. Each row shows the stock price in its quoted currency and the exchange rate into the selected currency. Refresh prices and exchange rates together. Trade estimates allow fractional shares and exclude fees and taxes.
+
+Guests can use the full calculator. A registered user can save one portfolio, including an unfinished draft, and load it on another device. A saved portfolio contains symbols, shares, desired weights, currency and cash flow. Loading it refreshes the quotes. Usernames must be unique. Passwords use at least 12 letters and digits combined, including at least one of each. Account management supports changing the username or password and deleting the account with its saved portfolio.
+
+The Angular interface defaults to English and light mode. The top-right menu offers Traditional Chinese and a dark theme. These preferences are saved in the browser.
 
 ## Local development
 
-Prerequisites: Java 21 and Node.js with npm. No database is required.
-
-The Windows checkout is located at `D:\project\ShareBalance`. Open a terminal in that directory before running the commands below.
-
-Start the Spring Boot API:
+Use Node.js 22.12+ in the 22.x line or Node.js 24, and PHP 8.1+ with cURL and PDO SQLite. From the repository root, start the PHP API in PowerShell.
 
 ```powershell
-cd server
-.\start.ps1
+$env:SHAREBALANCE_DATA_DIR = Join-Path $PWD '.runtime/accounts'
+php -S 127.0.0.1:1010 -t alwaysdata/root
 ```
 
-On Windows, the Maven Wrapper uses `.runtime/jdk21` when available.
-
-Start the Vite client in another terminal:
+Start the Angular development server in a second terminal.
 
 ```powershell
 cd client
@@ -29,26 +27,24 @@ npm ci
 npm run dev
 ```
 
-The client runs at `http://localhost:5173` and the API at `http://localhost:1010`.
+Open [localhost on port 5173](http://localhost:5173). The development server forwards API requests to port 1010.
 
 ## Verification
 
 ```powershell
 cd client
-node --test src/rebalance.test.js
+npm test
 npm run build
-cd ../server
-.\mvnw.cmd test
+cd ..
+node --test alwaysdata/tests/accounts.test.mjs
 ```
+
+The account integration test launches PHP with a disposable database. Set `PHP_BIN` to the PHP executable if necessary. The legacy Spring API tests can also be run with Java 21 and the Maven wrapper in `server`.
 
 ## Deployment
 
-Run `docker compose up --build` to serve the application at `http://localhost:1010`.
+On Windows, run `./alwaysdata/build.ps1` to build the Angular app into `alwaysdata/root`. The alwaysdata document root is `/home/sharebalance/portfolioallocator/alwaysdata/root`. PHP serves quotes and accounts. The SQLite database and session files live outside the document root and checkout, by default in `/home/sharebalance/.sharebalance-data`. Include this directory in private backups. Set `SHAREBALANCE_DATA_DIR` to override it.
 
-Railway builds the root Dockerfile into one web service. The React client is packaged into Spring Boot. Railway supplies PORT; no database, JWT secret, or bootstrap accounts are required.
+After pushing the build, enable the existing update task in the `sharebalance` alwaysdata account for one run. It runs `git -C /home/sharebalance/portfolioallocator pull --ff-only origin main`. Confirm the site serves the new build and pause the task again.
 
-The alwaysdata deployment is built by `./alwaysdata/build.ps1` for the live site, with document root `/home/sharebalance/portfolioallocator/alwaysdata/root`. This server path is separate from the Windows checkout. It uses a small PHP endpoint for Yahoo Finance quotes instead of running a Java process. A quote is required for the calculator to show results. The free account is for noncommercial use only; a paid plan is required before offering paid features.
-
-After pushing a new build, enable the paused manual update task in the `sharebalance` alwaysdata account for one run, check the live site, then pause it again. The task runs `git -C /home/sharebalance/portfolioallocator pull --ff-only origin main`.
-
-Previous account databases are no longer used. Existing browser-saved watchlists and holdings are cleared when the updated site opens.
+For a container deployment, run `docker compose up --build` and open [localhost on port 1010](http://localhost:1010). The named volume holds the account database and sessions. The container also serves the legacy Spring stock and health endpoints. When deploying this image on Railway, mount a persistent volume at `/var/lib/sharebalance` for account storage.

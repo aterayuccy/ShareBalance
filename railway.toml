@@ -1,7 +1,7 @@
 [build]
 builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
-watchPatterns = ["/client/**", "/server/**", "/Dockerfile", "/railway.toml"]
+watchPatterns = ["/client/**", "/server/**", "/alwaysdata/api/**", "/alwaysdata/site/api/**", "/docker/**", "/Dockerfile", "/railway.toml"]
 
 [deploy]
 healthcheckPath = "/api/health"

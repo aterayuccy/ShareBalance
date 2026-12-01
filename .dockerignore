@@ -5,6 +5,7 @@
 .env.*
 client/node_modules
 client/dist
+client/.angular
 server/target
 server/data
 *.db

@@ -3,3 +3,8 @@ services:
     build: .
     ports:
       - "${PORT:-1010}:1010"
+    volumes:
+      - accounts:/var/lib/sharebalance
+
+volumes:
+  accounts:

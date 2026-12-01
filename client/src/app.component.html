@@ -1,0 +1,90 @@
+<header class="topbar">
+  <div class="topbar-inner">
+    <h1 class="brand">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      {{ t.brand }}
+    </h1>
+    <div class="menu-wrap" #menuWrap (focusout)="leaveMenu($event)" (keydown.escape)="dismissMenu()">
+      <button #menuButton type="button" class="menu-trigger" [class.avatar]="username" [attr.aria-label]="username ? t.accountMenu + ' · ' + username : t.menu" [attr.aria-expanded]="menuOpen" aria-controls="account-menu" (click)="menuOpen = !menuOpen">
+        @if (username) { <span aria-hidden="true">{{ initial }}</span> }
+        @else { <span class="four-lines" aria-hidden="true"><i></i><i></i><i></i><i></i></span> }
+      </button>
+      @if (menuOpen) {
+        <div class="settings-menu" id="account-menu">
+          <button type="button" class="menu-action" (click)="openAccount()">{{ username ? t.manage : t.access }}</button>
+          <label class="menu-setting">{{ t.language }}
+            <select #language [attr.aria-label]="t.language" [value]="lang" (change)="changeLanguage(language.value)">
+              <option value="en">English</option><option value="zh">繁體中文</option>
+            </select>
+          </label>
+          <label class="menu-setting">{{ t.theme }}
+            <select #appearance [attr.aria-label]="t.theme" [value]="theme" (change)="changeTheme(appearance.value)">
+              <option value="light">{{ t.light }}</option><option value="dark">{{ t.dark }}</option>
+            </select>
+          </label>
+          @if (username) {
+            <button type="button" class="menu-action logout" [disabled]="busy" (click)="logout()">{{ t.logout }}</button>
+            @if (notice) { <p role="alert" class="notice error">{{ notice }}</p> }
+          }
+        </div>
+      }
+    </div>
+  </div>
+</header>
+
+<app-calculator [lang]="lang" [accountId]="accountId" />
+
+<dialog #dialog class="account-dialog" [attr.aria-label]="username ? t.manage : t.access" (cancel)="cancelDialog($event)" (close)="onDialogClosed()">
+  @if (dialogOpen) {
+    <div class="dialog-panel">
+      <header class="dialog-header">
+        @if (username) {
+          <div class="account-heading"><span class="avatar" aria-hidden="true">{{ initial }}</span><h2 class="dialog-title">{{ username }}</h2></div>
+        } @else { <h2 class="dialog-title">{{ t.access }}</h2> }
+        <button class="close" type="button" [attr.aria-label]="t.close" (click)="closeDialog()" [disabled]="busy">×</button>
+      </header>
+      @if (!username) {
+        <div class="auth-switch" role="group" [attr.aria-label]="t.access">
+          <button type="button" [attr.aria-pressed]="mode === 'login'" [class.active]="mode === 'login'" (click)="selectMode('login')" [disabled]="busy">{{ t.login }}</button>
+          <button type="button" [attr.aria-pressed]="mode === 'register'" [class.active]="mode === 'register'" (click)="selectMode('register')" [disabled]="busy">{{ t.register }}</button>
+        </div>
+      }
+      @if (username && mode === 'account') {
+        <div class="account-actions">
+          <button type="button" class="action" (click)="selectMode('rename')">{{ t.rename }}</button>
+          <button type="button" class="action" (click)="selectMode('password')">{{ t.passwordChange }}</button>
+          <button type="button" class="action danger" (click)="selectMode('delete')">{{ t.remove }}</button>
+        </div>
+      } @else {
+        <form (submit)="submit($event)" #accountForm>
+          @switch (mode) {
+            @case ('rename') { <h3 class="form-title">{{ t.rename }}</h3> }
+            @case ('password') { <h3 class="form-title">{{ t.passwordChange }}</h3> }
+            @case ('delete') { <h3 class="form-title danger-text">{{ t.remove }}</h3><p class="hint">{{ t.deleteWarning }}</p> }
+          }
+          @if (mode === 'login' || mode === 'register' || mode === 'rename') {
+            <label>{{ mode === 'rename' ? t.newName : t.name }}
+              <input required type="text" name="username" [attr.autocomplete]="mode === 'rename' ? 'off' : 'username'" autocapitalize="none" spellcheck="false" />
+            </label>
+          }
+          @if (mode !== 'register') {
+            <label>{{ mode === 'login' ? t.pass : t.currentPass }}
+              <input type="password" required name="password" autocomplete="current-password" />
+            </label>
+          }
+          @if (mode === 'register' || mode === 'password') {
+            <label>{{ mode === 'register' ? t.pass : t.newPass }}
+              <input required type="password" name="newPassword" autocomplete="new-password" aria-describedby="password-rules" />
+            </label>
+            <p id="password-rules" class="hint">{{ t.passHint }}</p>
+          }
+          <div class="form-actions">
+            @if (username) { <button type="button" class="action" (click)="selectMode('account')" [disabled]="busy">{{ t.cancel }}</button> }
+            <button type="submit" class="submit" [class.danger]="mode === 'delete'" [disabled]="busy">{{ submitLabel }}</button>
+          </div>
+        </form>
+      }
+      @if (notice) { <p class="notice" [class.success]="successful" [class.error]="!successful" [attr.role]="successful ? 'status' : 'alert'">{{ notice }}</p> }
+    </div>
+  }
+</dialog>

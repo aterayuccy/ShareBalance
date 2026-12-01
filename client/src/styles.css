@@ -1,0 +1,20 @@
+:root {
+  color-scheme: light;
+  --bg: #f0f4f6; --surface: #ffffff; --surface-alt: #f4f7f8; --surface-soft: var(--surface-alt);
+  --text: #182d36; --muted: #4a656d; --border: #c6d4d9; --accent: #086374;
+  --accent-text: #fff; --accent-ink: var(--accent-text); --danger: #a72f27; --success: #13704e;
+  --buy: var(--success); --sell: var(--danger); --shadow: 0 3px 16px #1d47540b;
+  font-family: 'Noto Sans TC', system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b151b; --surface: #111e25; --surface-alt: #172a33; --text: #e5f2f5;
+  --muted: #a6bec7; --border: #374e57; --accent: #8dd2e7; --accent-text: #0a2530;
+  --danger: #ffab99; --success: #7eddb4; --shadow: 0 3px 16px #0002;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; background: var(--bg); color: var(--text); }
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
