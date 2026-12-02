@@ -1,5 +1,8 @@
 <main class="workspace-layout">
   <aside class="settings-card" [attr.aria-label]="t('Portfolio settings', '組合設定')">
+    @if (ownerId(); as id) {
+      <app-saved-portfolio [accountId]="id" [lang]="language()" [draft]="draft()" (loaded)="restore($event)" />
+    }
     <form class="search" (submit)="add($event)">
       <input #ticker [value]="symbol()" (input)="symbol.set(ticker.value)" spellcheck="false" autocomplete="off"
         [placeholder]="t('Enter a stock symbol', '請輸入標的')" [attr.aria-label]="t('Stock symbol', '搜尋標的')">
@@ -35,9 +38,6 @@
     </button>
     @if (notice(); as message) {
       <p class="error" role="status">{{ message[language()] }}</p>
-    }
-    @if (ownerId(); as id) {
-      <app-saved-portfolio [accountId]="id" [lang]="language()" [draft]="draft()" (loaded)="restore($event)" />
     }
   </aside>
 

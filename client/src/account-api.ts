@@ -15,9 +15,14 @@ let pendingSession: Promise<AccountSession> | null = null;
 const accountChanges = typeof BroadcastChannel === 'function' ? new BroadcastChannel('sharebalance-account') : null;
 accountChanges?.addEventListener('message', () => { void getSession().catch(() => {}); });
 
-async function send<T>(action: string, data?: Record<string, unknown>): Promise<T> {
+type AccountQuery = Record<string, string | number>;
+
+async function send<T>(action: string, data?: Record<string, unknown>, query?: AccountQuery): Promise<T> {
   const url = new URL('api/account.php', document.baseURI);
   url.searchParams.set('action', action);
+  for (const [key, value] of Object.entries(query ?? {})) {
+    url.searchParams.set(key, String(value));
+  }
   const request: RequestInit = { credentials: 'same-origin', cache: 'no-store' };
   const headers = new Headers();
   if (action !== 'session' && session) headers.set('X-CSRF-Token', session.csrf);
@@ -56,10 +61,10 @@ export function getSession(): Promise<AccountSession> {
   return pendingSession;
 }
 
-export async function accountRequest<T>(action: string, data?: Record<string, unknown>): Promise<T> {
+export async function accountRequest<T>(action: string, data?: Record<string, unknown>, query?: AccountQuery): Promise<T> {
   if (action !== 'session' && !session) await getSession();
   try {
-    const result = await send<T>(action, data);
+    const result = await send<T>(action, data, query);
     if (result && typeof result === 'object' && 'csrf' in result) {
       storeSession(result as unknown as AccountSession);
       if (data !== undefined) accountChanges?.postMessage('changed');

@@ -202,6 +202,7 @@ export class CalculatorComponent {
     this.fxRequest++
     this.refreshing.set(false)
     this.pendingSearch.set(false)
+    this.notice.set(null)
     this.usdToTwd.set(null)
     this.symbol.set('')
     this.cash.set(String(draft.cashFlow))
@@ -209,6 +210,6 @@ export class CalculatorComponent {
     this.holdings.set(draft.rows.map(({symbol, quantity, weight}) => ({
       symbol, quantity: String(quantity), weight: String(weight)
     })))
-    void this.refresh()
+    if (draft.rows.length) void this.refresh()
   }
 }

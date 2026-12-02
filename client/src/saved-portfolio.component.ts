@@ -1,4 +1,7 @@
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, signal } from '@angular/core'
+import {
+  afterNextRender, Component, computed, ElementRef, EventEmitter, HostListener, inject,
+  Injector, Input, OnChanges, OnDestroy, Output, signal, SimpleChanges, ViewChild
+} from '@angular/core'
 import { accountRequest } from './account-api'
 
 export interface PortfolioDraft {
@@ -7,117 +10,273 @@ export interface PortfolioDraft {
   baseCurrency: 'TWD' | 'USD'
 }
 
-type Notice = 'saved' | 'loaded' | 'deleted' | 'empty' | 'failed' | 'invalid'
+interface PortfolioSummary {
+  id: number
+  name: string
+  savedAt: string | null
+  symbols: string[]
+  count: number
+}
+
+type Prompt = {kind: 'name' | 'delete'} | {kind: 'switch'; id: number | null}
+type Message = 'saved' | 'deleted' | 'failed' | 'invalid' | 'name' | 'missing'
+
+function emptyDraft(): PortfolioDraft { return {rows: [], cashFlow: '0', baseCurrency: 'TWD'} }
+
+// Compare editable fields only. Quotes and API response key order can change on refresh.
+function draftKey(draft: PortfolioDraft) {
+  return JSON.stringify([draft.cashFlow, draft.baseCurrency, draft.rows.map(row => [row.symbol, row.quantity, row.weight])])
+}
+
+const dateOptions: Intl.DateTimeFormatOptions = {
+  year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+}
+const dates = {en: new Intl.DateTimeFormat('en-US', dateOptions), zh: new Intl.DateTimeFormat('zh-TW', dateOptions)}
+
+function labelKey(summary: PortfolioSummary) {
+  return summary.name ? 'name:' + summary.name : 'time:' + (summary.savedAt ?? '').slice(0, 16)
+}
 
 @Component({
   selector: 'app-saved-portfolio',
   standalone: true,
-  template: `
-    <section [attr.aria-label]="t('Saved portfolio', '已儲存的組合')">
-      <h2>{{ t('Saved portfolio', '已儲存的組合') }}</h2>
-      <div class="actions">
-        <button type="button" (click)="save()" [disabled]="busy()">{{ t('Save portfolio', '儲存組合') }}</button>
-        <button type="button" (click)="read(true)" [disabled]="busy() || exists() === false">{{ t('Load', '載入') }}</button>
-        @if (exists()) {
-          <button type="button" class="delete" (click)="confirmDelete.set(true)" [disabled]="busy() || confirmDelete()">
-            {{ t('Delete', '刪除') }}
-          </button>
-        }
-      </div>
-      @if (confirmDelete()) {
-        <p>{{ t('Delete your saved portfolio?', '要刪除已儲存的組合嗎？') }}</p>
-        <div class="actions">
-          <button type="button" (click)="confirmDelete.set(false)" [disabled]="busy()">{{ t('Cancel', '取消') }}</button>
-          <button type="button" class="delete" (click)="remove()" [disabled]="busy()">{{ t('Delete saved portfolio', '刪除已儲存的組合') }}</button>
-        </div>
-      }
-      @if (notice(); as message) { <p role="status">{{ messageText(message) }}</p> }
-    </section>`,
-  styles: [`
-    section { border-top: 1px solid var(--border); padding-top: 15px; }
-    h2 { font-size: .98rem; margin: 0 0 10px; }
-    .actions { display: flex; flex-wrap: wrap; gap: 6px; }
-    button { padding: .5rem .75rem; color: var(--accent); font-weight: 600; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 9px; }
-    button:enabled:hover { border-color: currentColor; }
-    button:disabled { opacity: .55; }
-    .delete { color: var(--danger); }
-    p { color: var(--muted); margin: 8px 0; font-size: .87rem; }
-  `]
+  templateUrl: './saved-portfolio.component.html',
+  styleUrl: './saved-portfolio.component.css'
 })
 export class SavedPortfolioComponent implements OnChanges, OnDestroy {
   @Input({required: true}) accountId!: number
   @Input({required: true}) lang!: 'en' | 'zh'
-  @Input({required: true}) draft!: PortfolioDraft
+  @Input({required: true}) set draft(value: PortfolioDraft) { this.editing.set(value) }
   @Output() loaded = new EventEmitter<PortfolioDraft>()
-  readonly exists = signal<boolean | null>(null)
-  readonly busy = signal(false)
-  readonly confirmDelete = signal(false)
-  readonly notice = signal<Notice | null>(null)
+  @ViewChild('modal', {static: true}) private modal!: ElementRef<HTMLDialogElement>
+  @ViewChild('picker', {static: true}) private picker!: ElementRef<HTMLButtonElement>
+  @ViewChild('moreButton', {static: true}) private moreButton!: ElementRef<HTMLButtonElement>
+  private readonly host = inject(ElementRef<HTMLElement>)
+  private readonly injector = inject(Injector)
+  private readonly editing = signal(emptyDraft())
+  private readonly baseline = signal(draftKey(emptyDraft()))
+  private readonly activeId = signal<number | null>(null)
   private generation = 0
+
+  readonly portfolios = signal<PortfolioSummary[]>([])
+  private readonly labelCounts = computed(() => {
+    const counts = new Map<string, number>()
+    for (const item of this.portfolios()) {
+      const key = labelKey(item)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    return counts
+  })
+  readonly current = computed(() => this.portfolios().find(item => item.id === this.activeId()))
+  readonly newName = signal('')
+  readonly dirty = computed(() => draftKey(this.editing()) !== this.baseline() || (!this.current() && !!this.newName()))
+  readonly panel = signal<'list' | 'more' | null>(null)
+  readonly prompt = signal<Prompt | null>(null)
+  readonly nameInput = signal('')
+  readonly busy = signal(false)
+  readonly message = signal<Message | null>(null)
+  readonly listed = signal(false)
 
   ngOnChanges(changes: SimpleChanges) {
     if (!changes['accountId']) return
     this.generation++
-    this.exists.set(null)
+    this.activeId.set(null)
+    this.baseline.set(draftKey(emptyDraft()))
+    this.newName.set('')
+    this.portfolios.set([])
+    this.listed.set(false)
+    this.panel.set(null)
+    this.prompt.set(null)
+    this.modal?.nativeElement.close()
     this.busy.set(false)
-    void this.read(false)
+    void this.fetchList()
   }
   ngOnDestroy() { this.generation++ }
 
   t(en: string, zh: string) { return this.lang === 'zh' ? zh : en }
-  messageText(message: Notice) {
+  label(summary: PortfolioSummary) {
+    const title = summary.name || (summary.savedAt
+      ? dates[this.lang].format(new Date(summary.savedAt)) : this.t('Original portfolio', '原有組合'))
+    return (this.labelCounts().get(labelKey(summary)) ?? 0) > 1 ? title + ' · #' + summary.id : title
+  }
+  currentLabel() {
+    const summary = this.current()
+    return summary ? this.label(summary) : this.newName() || this.t('New portfolio', '新組合')
+  }
+  holdingsText(item: PortfolioSummary) {
+    if (!item.count) return this.t('No holdings', '尚無持股')
+    const symbols = item.symbols.join(this.t(', ', '、'))
+    return item.count > item.symbols.length
+      ? this.t(symbols + ' · ' + item.count + ' holdings', symbols + ' 等 ' + item.count + ' 檔')
+      : symbols
+  }
+  messageText(message: Message) {
     switch (message) {
       case 'saved': return this.t('Portfolio saved.', '已儲存組合。')
-      case 'loaded': return this.t('Portfolio loaded.', '已載入組合。')
-      case 'deleted': return this.t('Saved portfolio deleted.', '已刪除已儲存的組合。')
-      case 'empty': return this.t('No saved portfolio yet.', '尚未儲存組合。')
-      case 'invalid': return this.t('Check the shares, weights and cash amount before saving.', '請確認股數、期望比例與金額後再儲存。')
-      case 'failed': return this.t('Could not access your saved portfolio. Please try again.', '無法存取已儲存的組合，請稍後再試。')
+      case 'deleted': return this.t('Portfolio deleted.', '已刪除組合。')
+      case 'invalid': return this.t('Check the shares, weights and cash amount.', '請確認股數、期望比例與金額。')
+      case 'name': return this.t('Use a single line of up to 80 characters.', '請輸入單行名稱，最多 80 個字。')
+      case 'missing': return this.t('This portfolio no longer exists. Reopen the list to refresh it.', '這個組合已被刪除，請重新展開清單。')
+      case 'failed': return this.t('Could not access your portfolios. Please try again.', '無法存取組合，請稍後再試。')
     }
   }
 
-  private async run(operation: (generation: number) => Promise<void>) {
+  private async run(work: (generation: number) => Promise<void>) {
     if (this.busy()) return
-    const generation = this.generation
     this.busy.set(true)
-    this.confirmDelete.set(false)
-    this.notice.set(null)
-    try { await operation(generation) }
+    this.message.set(null)
+    const generation = this.generation
+    try { await work(generation) }
     catch (error) {
-      if (this.generation === generation) {
-        this.notice.set(error instanceof Error && error.message === 'portfolio_invalid' ? 'invalid' : 'failed')
+      if (generation !== this.generation) return
+      const code = error instanceof Error ? error.message : ''
+      switch (code) {
+        case 'portfolio_invalid': this.message.set('invalid'); break
+        case 'portfolio_name_invalid': this.message.set('name'); break
+        case 'portfolio_not_found': this.message.set('missing'); break
+        default: this.message.set('failed')
       }
     } finally { if (this.generation === generation) this.busy.set(false) }
   }
-
-  async read(load: boolean) {
-    await this.run(async generation => {
-      const {portfolio} = await accountRequest<{portfolio: PortfolioDraft | null}>('portfolio')
+  private fetchList() {
+    return this.run(async generation => {
+      const {portfolios} = await accountRequest<{portfolios: PortfolioSummary[]}>('portfolios')
       if (this.generation !== generation) return
-      this.exists.set(portfolio !== null)
-      if (load && portfolio) {
-        this.loaded.emit(portfolio)
-        this.notice.set('loaded')
-      } else if (load) this.notice.set('empty')
+      if (this.activeId() !== null && !portfolios.some(item => item.id === this.activeId())) {
+        this.newName.set(this.current()?.name ?? '')
+        this.activeId.set(null)
+        this.baseline.set(draftKey(emptyDraft()))
+      }
+      this.portfolios.set(portfolios)
+      this.listed.set(true)
     })
   }
-
-  async save() {
-    await this.run(async generation => {
-      await accountRequest('portfolio', {portfolio: this.draft})
-      if (this.generation !== generation) return
-      this.exists.set(true)
-      this.notice.set('saved')
-    })
+  togglePanel(next: 'list' | 'more') {
+    this.panel.set(this.panel() === next ? null : next)
+    if (this.panel() === 'list') void this.fetchList()
+  }
+  @HostListener('document:click', ['$event'])
+  outside(event: Event) {
+    if (!this.host.nativeElement.contains(event.target as Node)) this.panel.set(null)
+  }
+  @HostListener('keydown.escape')
+  closePanel() {
+    const panel = this.panel()
+    if (!panel) return
+    this.panel.set(null)
+    const trigger = panel === 'list' ? this.picker : this.moreButton
+    trigger.nativeElement.focus()
   }
 
-  async remove() {
-    if (!this.confirmDelete()) return
-    await this.run(async generation => {
-      await accountRequest('portfolio', {portfolio: null})
+  private upsert(summary: PortfolioSummary) {
+    this.portfolios.update(items => [...items.filter(item => item.id !== summary.id), summary].sort((a, b) =>
+      (b.savedAt ?? '').localeCompare(a.savedAt ?? '') || b.id - a.id))
+  }
+  private async writeDraft(generation: number, copy: boolean) {
+    const draft = this.editing()
+    const id = copy ? null : this.activeId()
+    const data = id === null ? {name: copy ? '' : this.newName()} : {id}
+    const {summary} = await accountRequest<{summary: PortfolioSummary}>('portfolio-save', {...data, portfolio: draft})
+    if (this.generation !== generation) return
+    this.upsert(summary)
+    this.activeId.set(summary.id)
+    this.newName.set('')
+    this.baseline.set(draftKey(draft))
+    this.message.set('saved')
+  }
+  save(copy = false) {
+    this.panel.set(null)
+    return this.run(generation => this.writeDraft(generation, copy))
+  }
+
+  requestSwitch(id: number | null) {
+    this.panel.set(null)
+    if (id !== null && id === this.activeId()) return
+    if (this.dirty()) this.openPrompt({kind: 'switch', id})
+    else void this.switchTo(id, false)
+  }
+  switchTo(id: number | null, saveFirst: boolean) {
+    return this.run(async generation => {
+      const previous = draftKey(this.editing())
+      if (saveFirst) await this.writeDraft(generation, false)
+      if (generation !== this.generation) return
+      let draft = emptyDraft()
+      let selected: PortfolioSummary | null = null
+      if (id !== null) {
+        const result = await accountRequest<{summary: PortfolioSummary; portfolio: PortfolioDraft}>('portfolio-get', undefined, {id})
+        if (generation !== this.generation) return
+        draft = result.portfolio
+        selected = result.summary
+      }
+      // An edit made while the server was loading a selection still needs the user's decision.
+      if (previous !== draftKey(this.editing())) {
+        this.openPrompt({kind: 'switch', id})
+        return
+      }
+      if (selected) this.upsert(selected)
+      this.changeDraft(id, draft)
+      this.closePrompt()
+      this.picker.nativeElement.focus()
+    })
+  }
+  private changeDraft(id: number | null, draft: PortfolioDraft) {
+    this.activeId.set(id)
+    this.baseline.set(draftKey(draft))
+    this.newName.set('')
+    this.message.set(null)
+    this.loaded.emit(draft)
+  }
+
+  openPrompt(prompt: Prompt) {
+    this.panel.set(null)
+    this.message.set(null)
+    if (prompt.kind === 'name') this.nameInput.set(this.current()?.name ?? this.newName())
+    this.prompt.set(prompt)
+    afterNextRender(() => {
+      if (this.prompt() && !this.modal.nativeElement.open) this.modal.nativeElement.showModal()
+    }, {injector: this.injector})
+  }
+  closePrompt() {
+    this.modal.nativeElement.close()
+    this.prompt.set(null)
+  }
+  cancelPrompt(event?: Event) {
+    event?.preventDefault()
+    if (this.busy()) return
+    this.closePrompt()
+    this.message.set(null)
+    this.picker.nativeElement.focus()
+  }
+  rename(event: Event) {
+    event.preventDefault()
+    const name = this.nameInput().trim()
+    if ([...name].length > 80) { this.message.set('name'); return }
+    const id = this.activeId()
+    if (id === null) {
+      this.newName.set(name)
+      this.closePrompt()
+      this.picker.nativeElement.focus()
+      return
+    }
+    void this.run(async generation => {
+      const {summary} = await accountRequest<{summary: PortfolioSummary}>('portfolio-rename', {id, name})
       if (this.generation !== generation) return
-      this.exists.set(false)
-      this.notice.set('deleted')
+      this.upsert(summary)
+      this.closePrompt()
+      this.picker.nativeElement.focus()
+    })
+  }
+  remove() {
+    const id = this.activeId()
+    if (id === null || this.prompt()?.kind !== 'delete') return
+    void this.run(async generation => {
+      await accountRequest('portfolio-delete', {id})
+      if (generation !== this.generation) return
+      this.portfolios.update(items => items.filter(item => item.id !== id))
+      this.changeDraft(null, emptyDraft())
+      this.closePrompt()
+      this.picker.nativeElement.focus()
+      this.message.set('deleted')
     })
   }
 }

@@ -27,10 +27,7 @@ function openDatabase(string $directory): PDO
         password_hash TEXT NOT NULL,
         session_version INTEGER NOT NULL DEFAULT 1
     )');
-    $db->exec('CREATE TABLE IF NOT EXISTS portfolios (
-        account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
-        snapshot TEXT NOT NULL
-    )');
+    migratePortfolios($db);
     $db->exec('CREATE TABLE IF NOT EXISTS attempts (
         bucket TEXT PRIMARY KEY,
         attempts INTEGER NOT NULL,
@@ -44,6 +41,44 @@ function query(PDO $db, string $sql, array $args): PDOStatement
     $stmt = $db->prepare($sql);
     $stmt->execute($args);
     return $stmt;
+}
+
+function migratePortfolios(PDO $db): void
+{
+    if ((int)$db->query('PRAGMA user_version')->fetchColumn() >= 1) {
+        return;
+    }
+    // Serialize the initial migration across concurrent requests, including on fresh installations.
+    $db->exec('BEGIN IMMEDIATE');
+    try {
+        if ((int)$db->query('PRAGMA user_version')->fetchColumn() < 1) {
+            $old = $db->query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'portfolios'")->fetchColumn();
+            if ($old) {
+                $db->exec('ALTER TABLE portfolios RENAME TO portfolios_before_multi');
+            }
+            // Only the legacy client addresses a portfolio by account alone. NULL slots are independent.
+            $db->exec("CREATE TABLE portfolios (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                name TEXT NOT NULL DEFAULT '',
+                snapshot TEXT NOT NULL,
+                saved_at TEXT,
+                legacy_slot INTEGER CHECK (legacy_slot = 1),
+                UNIQUE(account_id, legacy_slot)
+            )");
+            $db->exec('CREATE INDEX portfolios_recent ON portfolios(account_id, saved_at DESC, id DESC)');
+            if ($old) {
+                $db->exec('INSERT INTO portfolios(account_id, snapshot, legacy_slot)
+                    SELECT account_id, snapshot, 1 FROM portfolios_before_multi');
+                $db->exec('DROP TABLE portfolios_before_multi');
+            }
+            $db->exec('PRAGMA user_version = 1');
+        }
+        $db->exec('COMMIT');
+    } catch (Throwable $error) {
+        $db->exec('ROLLBACK');
+        throw $error;
+    }
 }
 
 function startPrivateSession(string $directory): void
@@ -210,6 +245,71 @@ function portfolioSnapshot(mixed $value): array
     return ['rows' => $holdings, 'cashFlow' => $cash, 'baseCurrency' => $value['baseCurrency']];
 }
 
+function portfolioId(mixed $value): int
+{
+    if ((!is_string($value) && !is_int($value)) ||
+        filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
+        rejectRequest(422, 'portfolio_invalid');
+    }
+    return (int)$value;
+}
+
+function portfolioName(mixed $value): string
+{
+    if (!is_string($value)) {
+        rejectRequest(422, 'portfolio_name_invalid');
+    }
+    $name = trim($value);
+    if (!preg_match('/\A[^\p{Cc}\p{Zl}\p{Zp}]{0,80}\z/u', $name)) {
+        rejectRequest(422, 'portfolio_name_invalid');
+    }
+    return $name;
+}
+
+function portfolioSummary(array $row, array $snapshot): array
+{
+    $holdings = $snapshot['rows'];
+    return [
+        'id' => (int)$row['id'], 'name' => $row['name'], 'savedAt' => $row['saved_at'],
+        'symbols' => array_column(array_slice($holdings, 0, 2), 'symbol'), 'count' => count($holdings),
+    ];
+}
+
+function getPortfolio(PDO $db, int $accountId, int $id): array
+{
+    $row = query($db, 'SELECT id, name, saved_at, snapshot FROM portfolios WHERE account_id = ? AND id = ?',
+        [$accountId, $id])->fetch();
+    if (!$row) {
+        rejectRequest(404, 'portfolio_not_found');
+    }
+    $snapshot = json_decode($row['snapshot'], true, 16, JSON_THROW_ON_ERROR);
+    return ['portfolio' => $snapshot, 'summary' => portfolioSummary($row, $snapshot)];
+}
+
+function savePortfolio(PDO $db, int $accountId, array $body, bool $renameOnly): array
+{
+    $id = array_key_exists('id', $body) ? portfolioId($body['id']) : null;
+    $name = array_key_exists('name', $body) ? portfolioName($body['name']) : null;
+    if ($renameOnly && ($id === null || $name === null)) {
+        rejectRequest(422, 'portfolio_invalid');
+    }
+    $snapshot = $renameOnly ? null : json_encode(portfolioSnapshot($body['portfolio'] ?? null), JSON_THROW_ON_ERROR);
+    $db->beginTransaction();
+    if ($id === null) {
+        query($db, "INSERT INTO portfolios(account_id, name, snapshot, saved_at) VALUES (?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+            [$accountId, $name ?? '', $snapshot]);
+        $id = (int)$db->lastInsertId();
+    } elseif ($renameOnly) {
+        query($db, 'UPDATE portfolios SET name = ? WHERE account_id = ? AND id = ?', [$name, $accountId, $id]);
+    } else {
+        query($db, "UPDATE portfolios SET name = COALESCE(?,name), snapshot = ?, saved_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE account_id = ? AND id = ?", [$name, $snapshot, $accountId, $id]);
+    }
+    $result = getPortfolio($db, $accountId, $id);
+    $db->commit();
+    return ['summary' => $result['summary']];
+}
+
 function serve(PDO $db): array
 {
     $method = $_SERVER['REQUEST_METHOD'] ?? '';
@@ -218,12 +318,24 @@ function serve(PDO $db): array
     if ($method === 'GET' && $action === 'session') {
         return sessionView($account);
     }
-    if ($method === 'GET' && $action === 'portfolio') {
+    if ($method === 'GET' && in_array($action, ['portfolios', 'portfolio-get', 'portfolio'], true)) {
         if (!$account) {
             rejectRequest(401, 'auth_required');
         }
         verifySessionToken();
-        $saved = query($db, 'SELECT snapshot FROM portfolios WHERE account_id = ?', [$account['id']])->fetchColumn();
+        if ($action === 'portfolios') {
+            $list = query($db, 'SELECT id, name, saved_at, snapshot FROM portfolios
+                WHERE account_id = ? ORDER BY saved_at DESC, id DESC', [$account['id']]);
+            $portfolios = [];
+            foreach ($list as $row) {
+                $portfolios[] = portfolioSummary($row, json_decode($row['snapshot'], true, 16, JSON_THROW_ON_ERROR));
+            }
+            return ['portfolios' => $portfolios];
+        }
+        if ($action === 'portfolio-get') {
+            return getPortfolio($db, (int)$account['id'], portfolioId($_GET['id'] ?? null));
+        }
+        $saved = query($db, 'SELECT snapshot FROM portfolios WHERE account_id = ? AND legacy_slot = 1', [$account['id']])->fetchColumn();
         return ['portfolio' => $saved === false ? null : json_decode($saved, true, 16, JSON_THROW_ON_ERROR)];
     }
     if ($method !== 'POST') {
@@ -254,14 +366,25 @@ function serve(PDO $db): array
         rejectRequest(401, 'auth_required');
     }
     $id = $account['id'];
+    if ($action === 'portfolio-save' || $action === 'portfolio-rename') {
+        return savePortfolio($db, (int)$id, $body, $action === 'portfolio-rename');
+    }
+    if ($action === 'portfolio-delete') {
+        $deleted = query($db, 'DELETE FROM portfolios WHERE id = ? AND account_id = ?', [portfolioId($body['id'] ?? null), $id]);
+        if (!$deleted->rowCount()) {
+            rejectRequest(404, 'portfolio_not_found');
+        }
+        return ['ok' => true];
+    }
     if ($action === 'portfolio') {
         if (array_key_exists('portfolio', $body) && $body['portfolio'] === null) {
-            query($db, 'DELETE FROM portfolios WHERE account_id = ?', [$id]);
+            query($db, 'DELETE FROM portfolios WHERE account_id = ? AND legacy_slot = 1', [$id]);
             return ['ok' => true];
         }
         $snapshot = portfolioSnapshot($body['portfolio'] ?? null);
-        query($db, 'INSERT INTO portfolios(account_id,snapshot) VALUES (?,?)
-            ON CONFLICT(account_id) DO UPDATE SET snapshot = excluded.snapshot',
+        query($db, "INSERT INTO portfolios(account_id,snapshot,legacy_slot,saved_at)
+            VALUES (?,?,1,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(account_id,legacy_slot)
+            DO UPDATE SET snapshot = excluded.snapshot, saved_at = excluded.saved_at",
             [$id, json_encode($snapshot, JSON_THROW_ON_ERROR)]);
         return ['ok' => true];
     }

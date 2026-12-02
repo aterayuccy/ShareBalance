@@ -6,7 +6,9 @@ Calculate how many shares to buy or sell to reach your desired allocation. Add s
 
 Choose TWD or USD to value the portfolio. Each row shows the stock price in its quoted currency and the exchange rate into the selected currency. Refresh prices and exchange rates together. Trade estimates allow fractional shares and exclude fees and taxes.
 
-Guests can use the full calculator. A registered user can save one portfolio, including an unfinished draft, and load it on another device. A saved portfolio contains symbols, shares, desired weights, currency and cash flow. Loading it refreshes the quotes. Usernames must be unique. Passwords use at least 12 letters and digits combined, including at least one of each. Account management supports changing the username or password and deleting the account with its saved portfolio.
+Guests can use the full calculator. Sign in to save multiple portfolios, including unfinished drafts, and load them on another device. Each portfolio can mix stocks and ETFs across supported markets and stores its own holdings, desired weights, currency and cash flow. In **My portfolios**, select a portfolio to load it and refresh its quotes, or use **+** to start a new one. Names are optional. Unnamed portfolios appear under the local date and time of their last save. You can rename a portfolio, save a copy, or delete it.
+
+Usernames must be unique. Passwords use at least 12 letters and digits combined, including at least one of each. Account management supports changing the username or password and deleting the account with its saved portfolios.
 
 The Angular interface defaults to English and light mode. The top-right menu offers Traditional Chinese and a dark theme. These preferences are saved in the browser.
 
