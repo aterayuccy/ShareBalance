@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -9,20 +10,27 @@ import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
-// Run with node --test alwaysdata/tests/accounts.test.mjs. PHP must have PDO SQLite loaded.
-// PHP_BIN and PHP_EXT_DIR can point to a portable PHP installation.
-const phpBin = process.env.PHP_BIN || 'php'
-const phpOptions = process.env.PHP_EXT_DIR
-  ? ['-d', 'extension_dir=' + process.env.PHP_EXT_DIR, '-d', 'extension=pdo_sqlite']
-  : []
+// Run against a disposable local emulator after building the release JAR.
+// PYTHON_BIN must have boto3 for the SQLite import and table cleanup.
+const endpoint = new URL(process.env.DYNAMODB_LOCAL_ENDPOINT || 'http://127.0.0.1:8000')
+assert.equal(endpoint.protocol, 'http:')
+assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname), 'DynamoDB Local must be on loopback')
+const python = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'py' : 'python3')
+const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', 'java') : 'java'
+const jar = fileURLToPath(new URL('../target/demo-0.0.1-SNAPSHOT.jar', import.meta.url))
+const importer = fileURLToPath(new URL('../tools/migrate_sqlite.py', import.meta.url))
+const localEnv = { ...process.env, AWS_REGION: 'us-east-1', AWS_ACCESS_KEY_ID: 'local', AWS_SECRET_ACCESS_KEY: 'local',
+  AWS_SESSION_TOKEN: '', AWS_EC2_METADATA_DISABLED: 'true', DYNAMODB_LOCAL_ENDPOINT: endpoint.origin }
+delete localEnv.AWS_PROFILE
+delete localEnv.AWS_DEFAULT_PROFILE
 
-function browser(origin) {
+function browser(origin, api = '/api/account') {
   let cookie = ''
   let csrf = ''
   return async (action, data, options = {}) => {
     const params = new URLSearchParams({ action })
     if (options.id !== undefined) params.set('id', String(options.id))
-    const response = await fetch(origin + '/api/account.php?' + params, {
+    const response = await fetch(origin + api + '?' + params, {
       method: data === undefined ? 'GET' : 'POST',
       headers: {
         Cookie: cookie,
@@ -38,54 +46,50 @@ function browser(origin) {
     }
     const result = await response.json()
     if (result.csrf) csrf = result.csrf
-    assert.equal(response.status, options.status ?? 200, JSON.stringify(result))
+    assert.equal(response.status, options.status ?? 200, action + ': ' + (result.error ?? 'unexpected status'))
     return result
   }
 }
 
 async function startAccountServer(t, seed) {
-  const directory = await mkdtemp(join(tmpdir(), 'sharebalance-test-'))
-  let stop
-  t.after(async () => {
-    try { if (stop) await stop() }
-    finally { await rm(directory, { recursive: true, force: true }) }
-  })
-  if (seed) seed(directory)
+  const table = 'ShareBalanceTest-' + randomUUID()
   const listener = createServer()
   listener.listen(0, '127.0.0.1')
   await once(listener, 'listening')
-  const address = '127.0.0.1:' + listener.address().port
+  const port = listener.address().port
   await new Promise(resolve => listener.close(resolve))
-  const root = fileURLToPath(new URL('../root/', import.meta.url))
-  const php = spawn(phpBin, [...phpOptions, '-S', address, '-t', root], {
-    windowsHide: true, env: { ...process.env, SHAREBALANCE_DATA_DIR: directory }, stdio: 'pipe',
+  const server = spawn(java, ['-jar', jar, '--server.address=127.0.0.1', '--server.port=' + port], {
+    windowsHide: true, env: { ...localEnv, DYNAMODB_TABLE: table }, stdio: ['ignore', 'pipe', 'pipe'],
   })
   let logs = ''
-  php.stderr.on('data', chunk => { logs = (logs + chunk).slice(-8192) })
-  const closed = new Promise(resolve => php.once('close', resolve))
-  stop = async () => {
-    php.kill()
+  for (const stream of [server.stdout, server.stderr]) stream.on('data', chunk => { logs = (logs + chunk).slice(-8192) })
+  const closed = new Promise(resolve => server.once('close', resolve))
+  let ready = false
+  t.after(async () => {
+    server.kill()
     await closed
-  }
-  await once(php, 'spawn')
-  const origin = 'http://' + address
-  for (let attempt = 0; attempt < 50; attempt++) {
+    if (ready) execFileSync(python, ['-c', 'import boto3,sys; boto3.client("dynamodb", region_name="us-east-1", endpoint_url=sys.argv[1]).delete_table(TableName=sys.argv[2])',
+      endpoint.origin, table], { env: localEnv, windowsHide: true })
+  })
+  await once(server, 'spawn')
+  const origin = 'http://127.0.0.1:' + port
+  const deadline = Date.now() + 60000
+  while (Date.now() < deadline && server.exitCode === null) {
     try {
-      const ready = await fetch(origin + '/api/account.php?action=session')
-      assert.equal(ready.status, 200, logs)
-      break
-    } catch (e) {
-      if (attempt === 49 || php.exitCode !== null || e.name === 'AssertionError') throw e
-      await delay(40)
-    }
+      const response = await fetch(origin + '/api/ready', { signal: AbortSignal.timeout(1500) })
+      if (response.ok && (await response.json()).status === 'ready') { ready = true; break }
+    } catch { /* The HTTP listener may still be starting. */ }
+    await delay(200)
   }
+  assert.ok(ready, 'Java /api/ready did not become available. ' + logs)
+  if (seed) await seed(table)
   return origin
 }
 
-test('account and portfolio ownership across real PHP sessions', async t => {
+test('account and portfolio ownership across real Java HTTP sessions', async t => {
   const origin = await startAccountServer(t)
   const alice = browser(origin)
-  const otherSession = browser(origin)
+  const otherSession = browser(origin, '/api/account.php') // Cached clients from the PHP release.
   const bob = browser(origin)
   for (const request of [alice, otherSession, bob]) {
     const session = await request('session')
@@ -200,31 +204,36 @@ test('unnamed and named portfolios stay independent across sessions and owners',
   assert.equal((await alice('portfolio-get', undefined, { id: third.id })).summary.name, '退休投資')
 })
 
-function seedSinglePortfolio(directory) {
-  // This fixture uses the schema and password encoding from the single-slot release.
+async function seedSinglePortfolio(table) {
+  const directory = await mkdtemp(join(tmpdir(), 'sharebalance-test-'))
+  const database = join(directory, 'accounts.sqlite')
+  // Hash produced by the PHP release for 150 "a" characters followed by "2".
+  const hash = '$2y$10$rttQvH8Z3D5sS6Yj4Ru3Tu0bK9.xPGLSEnFkxNJjaVCX.e5i5pN/C'
   const script = `
-    $db = new PDO('sqlite:' . $argv[1]);
-    $db->exec("CREATE TABLE accounts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL COLLATE NOCASE UNIQUE,
-      password_hash TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 1
-    )");
-    $db->exec("CREATE TABLE portfolios (
-      account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, snapshot TEXT NOT NULL
-    )");
-    $password = password_hash(base64_encode(hash('sha384', 'legacyPass123', true)), PASSWORD_DEFAULT);
-    $db->prepare('INSERT INTO accounts(username,password_hash) VALUES (?,?)')->execute(['Legacy', $password]);
-    $db->prepare('INSERT INTO portfolios(account_id,snapshot) VALUES (?,?)')->execute([1, $argv[2]]);
-  `
-  execFileSync(phpBin, [...phpOptions, '-r', script, join(directory, 'accounts.sqlite'), JSON.stringify(mixedDraft)], {
-    windowsHide: true,
-  })
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL COLLATE NOCASE UNIQUE, password_hash TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 1)")
+    db.execute("CREATE TABLE portfolios (account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, snapshot TEXT NOT NULL)")
+    db.execute("INSERT INTO accounts(id,username,password_hash) VALUES (17,'Legacy',?)", (sys.argv[2],))
+    db.execute("INSERT INTO portfolios(account_id,snapshot) VALUES (17,?)", (sys.argv[3],))
+`
+  try {
+    execFileSync(python, ['-c', script, database, hash, JSON.stringify(mixedDraft)], { env: localEnv, windowsHide: true })
+    const args = [importer, database, '--region', 'us-east-1', '--table', table, '--endpoint-url', endpoint.origin]
+    for (const mode of ['--apply', '--apply', '--verify']) {
+      execFileSync(python, [...args, mode], { env: localEnv, windowsHide: true })
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 }
 
 test('old single-slot data migrates once and legacy operations only affect that slot', async t => {
   const origin = await startAccountServer(t, seedSinglePortfolio)
   const user = browser(origin)
   await user('session')
-  await user('login', { username: 'Legacy', password: 'legacyPass123' })
+  const session = await user('login', { username: 'Legacy', password: 'a'.repeat(150) + '2' })
+  assert.equal(session.accountId, 17)
   const { portfolios } = await user('portfolios')
   assert.equal(portfolios.length, 1)
   const migrated = portfolios[0]

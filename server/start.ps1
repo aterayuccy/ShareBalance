@@ -14,5 +14,10 @@ if ($backendIsRunning) {
     exit 0
 }
 
-& "$PSScriptRoot\mvnw.cmd" spring-boot:run
-exit $LASTEXITCODE
+Push-Location $PSScriptRoot
+try {
+    & .\mvnw.cmd spring-boot:run
+    exit $LASTEXITCODE
+} finally {
+    Pop-Location
+}

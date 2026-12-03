@@ -12,41 +12,40 @@ Usernames must be unique. Passwords use at least 12 letters and digits combined,
 
 The Angular interface defaults to English and light mode. The top-right menu offers Traditional Chinese and a dark theme. These preferences are saved in the browser.
 
-## Local development
+## Java backend
 
-Use Node.js 22.12+ in the 22.x line or Node.js 24, and PHP 8.1+ with cURL and PDO SQLite. From the repository root, start the PHP API in PowerShell.
+Spring Boot 3 and Java 21 serve the Angular app and its same-origin APIs. `/api/quote` fetches stock, ETF and exchange-rate quotes. `/api/account` manages sessions, accounts and portfolios. Previous clients can still call the Java handlers at their original URLs. DynamoDB stores accounts, unique username reservations, portfolio snapshots and sign-in attempt counters. Browser sessions expire on a server restart. `/api/health` checks the web process and `/api/ready` checks the DynamoDB table.
 
-```powershell
-$env:SHAREBALANCE_DATA_DIR = Join-Path $PWD '.runtime/accounts'
-php -S 127.0.0.1:1010 -t alwaysdata/root
-```
+## Run locally
 
-Start the Angular development server in a second terminal.
+Run `docker compose up --build` and open [Share Balance on localhost](http://localhost:1010). Compose starts Java and DynamoDB Local, exposes them only on loopback and keeps the table in the `dynamodb-data` volume. Local mode uses dummy credentials.
 
-```powershell
-cd client
-npm ci
-npm run dev
-```
-
-Open [localhost on port 5173](http://localhost:5173). The development server forwards API requests to port 1010.
-
-## Verification
+For development without Docker, install Java 21, Node.js 22.12+ or 24, and start [DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.DownloadingAndRunning.html) on port 8000. From the project root on Windows:
 
 ```powershell
-cd client
-npm test
-npm run build
-cd ..
-node --test alwaysdata/tests/accounts.test.mjs
+$env:DYNAMODB_LOCAL_ENDPOINT = 'http://127.0.0.1:8000'
+./server/start.ps1
 ```
 
-The account integration test launches PHP with a disposable database. Set `PHP_BIN` to the PHP executable if necessary. The legacy Spring API tests can also be run with Java 21 and the Maven wrapper in `server`.
+In another terminal run `npm ci` and `npm run dev` in `client`, then open [the Angular development server](http://localhost:5173). Its API requests are forwarded to Spring Boot on port 1010.
 
-## Deployment
+## Build and verify
 
-On Windows, run `./alwaysdata/build.ps1` to build the Angular app into `alwaysdata/root`. The alwaysdata document root is `/home/sharebalance/portfolioallocator/alwaysdata/root`. PHP serves quotes and accounts. The SQLite database and session files live outside the document root and checkout, by default in `/home/sharebalance/.sharebalance-data`. Include this directory in private backups. Set `SHAREBALANCE_DATA_DIR` to override it.
+From the repository root, with Java 21 selected and the local emulator running:
 
-After pushing the build, enable the existing update task in the `sharebalance` alwaysdata account for one run. It runs `git -C /home/sharebalance/portfolioallocator pull --ff-only origin main`. Confirm the site serves the new build and pause the task again.
+```powershell
+npm --prefix client ci
+npm --prefix client test
+$env:DYNAMODB_LOCAL_ENDPOINT = 'http://127.0.0.1:8000'
+./alwaysdata/build.ps1
+node --test server/tests/accounts.test.mjs
+```
 
-For a container deployment, run `docker compose up --build` and open [localhost on port 1010](http://localhost:1010). The named volume holds the account database and sessions. The container also serves the legacy Spring stock and health endpoints. When deploying this image on Railway, mount a persistent volume at `/var/lib/sharebalance` for account storage.
+The build produces `server/target/demo-0.0.1-SNAPSHOT.jar` with Angular bundled inside. The Node HTTP tests launch this JAR with isolated local tables and exercise both new accounts and imported portfolios. They need Node 22+, Python 3 with boto3, and access to the loopback emulator. Set `PYTHON_BIN` when the Python executable is not on PATH. Run the JAR directly with `java -jar server/target/demo-0.0.1-SNAPSHOT.jar`.
+
+## Deploy and migrate existing accounts
+
+1. Set up an AWS region and a dedicated DynamoDB table with string keys `pk` and `sk`. The supplied [CloudFormation template](deploy/dynamodb.yaml) starts at five provisioned read and write units and enables TTL for login-attempt records. Review pricing for the target account before creating the stack. The application creates its own table only in local-emulator mode.
+2. Give the runtime AWS identity table-scoped `DescribeTable`, `GetItem`, `Query`, `PutItem`, `UpdateItem`, `DeleteItem` and `ConditionCheckItem` permissions. Specify `AWS_REGION`, `DYNAMODB_TABLE` and credentials through the host's private AWS configuration. Leave `DYNAMODB_LOCAL_ENDPOINT` unset. Set `SERVER_SERVLET_SESSION_COOKIE_SECURE=true` for the HTTPS site.
+3. For the existing alwaysdata release, stop writes for the final SQLite backup, then follow the [account and portfolio migration procedure](server/tools/migrate-sqlite.md). Complete its verification before routing users to Java. Existing passwords are retained and users sign in again after cutover.
+4. Build off-host and upload the JAR outside the public document root. Under **Web → Sites**, use **User program** with Java 21 and the command `java -jar /path/to/sharebalance.jar --server.address=:: --server.port=$PORT`. Check the site's actual memory use under load and confirm `/api/ready`, an existing login and a saved portfolio before reopening writes. [alwaysdata Java deployment guide](https://help.alwaysdata.com/en/docs/web-hosting/languages/java/configuration/)

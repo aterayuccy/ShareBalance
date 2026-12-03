@@ -21,7 +21,7 @@ class DemoApplicationTests {
     }
 
     @Test
-    void accountEndpointsAreRemoved() throws Exception {
+    void retiredRoutesRemainUnavailable() throws Exception {
         mvc.perform(post("/api/auth/login")).andExpect(status().isNotFound());
         mvc.perform(post("/api/auth/register")).andExpect(status().isNotFound());
         mvc.perform(get("/api/portfolio")).andExpect(status().isNotFound());

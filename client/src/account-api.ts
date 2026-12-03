@@ -18,7 +18,7 @@ accountChanges?.addEventListener('message', () => { void getSession().catch(() =
 type AccountQuery = Record<string, string | number>;
 
 async function send<T>(action: string, data?: Record<string, unknown>, query?: AccountQuery): Promise<T> {
-  const url = new URL('api/account.php', document.baseURI);
+  const url = new URL('api/account', document.baseURI);
   url.searchParams.set('action', action);
   for (const [key, value] of Object.entries(query ?? {})) {
     url.searchParams.set(key, String(value));
