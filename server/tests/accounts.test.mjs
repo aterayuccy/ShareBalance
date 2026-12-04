@@ -10,20 +10,16 @@ import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
-// Run against a disposable local emulator after building the release JAR.
-// PYTHON_BIN must have boto3 for the SQLite import and table cleanup.
-const endpoint = new URL(process.env.DYNAMODB_LOCAL_ENDPOINT || 'http://127.0.0.1:8000')
-assert.equal(endpoint.protocol, 'http:')
-assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname), 'DynamoDB Local must be on loopback')
+// Build the release JAR first. Each scenario uses its own database on a local replica set.
+// PYTHON_BIN must have pymongo for the SQLite importer and database cleanup.
+const endpoint = new URL(process.env.MONGODB_TEST_URI || process.env.MONGODB_URI ||
+  'mongodb://127.0.0.1:27017/sharebalance?replicaSet=rs0&directConnection=true')
+assert.equal(endpoint.protocol, 'mongodb:')
+assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname), 'Test MongoDB must be on loopback')
 const python = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'py' : 'python3')
 const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', 'java') : 'java'
 const jar = fileURLToPath(new URL('../target/demo-0.0.1-SNAPSHOT.jar', import.meta.url))
 const importer = fileURLToPath(new URL('../tools/migrate_sqlite.py', import.meta.url))
-const localEnv = { ...process.env, AWS_REGION: 'us-east-1', AWS_ACCESS_KEY_ID: 'local', AWS_SECRET_ACCESS_KEY: 'local',
-  AWS_SESSION_TOKEN: '', AWS_EC2_METADATA_DISABLED: 'true', DYNAMODB_LOCAL_ENDPOINT: endpoint.origin }
-delete localEnv.AWS_PROFILE
-delete localEnv.AWS_DEFAULT_PROFILE
-
 function browser(origin, api = '/api/account') {
   let cookie = ''
   let csrf = ''
@@ -52,25 +48,40 @@ function browser(origin, api = '/api/account') {
 }
 
 async function startAccountServer(t, seed) {
-  const table = 'ShareBalanceTest-' + randomUUID()
+  const database = 'sharebalance_http_' + randomUUID().replaceAll('-', '')
+  const uri = new URL(endpoint)
+  uri.pathname = '/' + database
+  const env = { ...process.env, MONGODB_URI: uri.href }
+  let server
+  let closed
+  t.after(async () => {
+    if (server) {
+      server.kill()
+      await closed
+    }
+    const cleanup = `
+import os, sys
+from pymongo import MongoClient
+with MongoClient(os.environ["MONGODB_URI"], serverSelectionTimeoutMS=5000) as client:
+    database = client.get_default_database()
+    assert database.name == sys.argv[1]
+    client.drop_database(database.name)
+`
+    execFileSync(python, ['-c', cleanup, database], { env, windowsHide: true })
+  })
+  if (seed) await seed(env)
   const listener = createServer()
   listener.listen(0, '127.0.0.1')
   await once(listener, 'listening')
   const port = listener.address().port
   await new Promise(resolve => listener.close(resolve))
-  const server = spawn(java, ['-jar', jar, '--server.address=127.0.0.1', '--server.port=' + port], {
-    windowsHide: true, env: { ...localEnv, DYNAMODB_TABLE: table }, stdio: ['ignore', 'pipe', 'pipe'],
+  server = spawn(java, ['-jar', jar, '--server.address=127.0.0.1', '--server.port=' + port], {
+    windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'],
   })
   let logs = ''
   for (const stream of [server.stdout, server.stderr]) stream.on('data', chunk => { logs = (logs + chunk).slice(-8192) })
-  const closed = new Promise(resolve => server.once('close', resolve))
+  closed = new Promise(resolve => server.once('close', resolve))
   let ready = false
-  t.after(async () => {
-    server.kill()
-    await closed
-    if (ready) execFileSync(python, ['-c', 'import boto3,sys; boto3.client("dynamodb", region_name="us-east-1", endpoint_url=sys.argv[1]).delete_table(TableName=sys.argv[2])',
-      endpoint.origin, table], { env: localEnv, windowsHide: true })
-  })
   await once(server, 'spawn')
   const origin = 'http://127.0.0.1:' + port
   const deadline = Date.now() + 60000
@@ -82,7 +93,6 @@ async function startAccountServer(t, seed) {
     await delay(200)
   }
   assert.ok(ready, 'Java /api/ready did not become available. ' + logs)
-  if (seed) await seed(table)
   return origin
 }
 
@@ -204,9 +214,9 @@ test('unnamed and named portfolios stay independent across sessions and owners',
   assert.equal((await alice('portfolio-get', undefined, { id: third.id })).summary.name, '退休投資')
 })
 
-async function seedSinglePortfolio(table) {
+async function seedSinglePortfolio(env) {
   const directory = await mkdtemp(join(tmpdir(), 'sharebalance-test-'))
-  const database = join(directory, 'accounts.sqlite')
+  const sqlite = join(directory, 'accounts.sqlite')
   // Hash produced by the PHP release for 150 "a" characters followed by "2".
   const hash = '$2y$10$rttQvH8Z3D5sS6Yj4Ru3Tu0bK9.xPGLSEnFkxNJjaVCX.e5i5pN/C'
   const script = `
@@ -218,10 +228,9 @@ with sqlite3.connect(sys.argv[1]) as db:
     db.execute("INSERT INTO portfolios(account_id,snapshot) VALUES (17,?)", (sys.argv[3],))
 `
   try {
-    execFileSync(python, ['-c', script, database, hash, JSON.stringify(mixedDraft)], { env: localEnv, windowsHide: true })
-    const args = [importer, database, '--region', 'us-east-1', '--table', table, '--endpoint-url', endpoint.origin]
+    execFileSync(python, ['-c', script, sqlite, hash, JSON.stringify(mixedDraft)], { env, windowsHide: true })
     for (const mode of ['--apply', '--apply', '--verify']) {
-      execFileSync(python, [...args, mode], { env: localEnv, windowsHide: true })
+      execFileSync(python, [importer, sqlite, mode], { env, windowsHide: true })
     }
   } finally {
     await rm(directory, { recursive: true, force: true })

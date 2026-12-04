@@ -1,50 +1,39 @@
 package com.example.demo.account;
 
+import com.mongodb.client.model.FindOneAndUpdateOptions;
+import com.mongodb.client.model.ReturnDocument;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Instant;
+import java.util.Date;
 import java.util.HexFormat;
-import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
+import java.util.List;
+import org.bson.Document;
 import org.springframework.stereotype.Component;
-import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
-import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
-import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
-import software.amazon.awssdk.services.dynamodb.model.UpdateItemRequest;
+import static com.mongodb.client.model.Filters.eq;
 
 @Component
 class AccountAttempts {
-    private final DynamoDbClient client;
-    private final String table;
+    private final MongoStore store;
 
-    AccountAttempts(DynamoDbClient client, @Value("${sharebalance.dynamodb.table}") String table) {
-        this.client = client;
-        this.table = table;
+    AccountAttempts(MongoStore store) {
+        this.store = store;
     }
 
     void limit(String scope, String address, int maximum) {
-        long now = Instant.now().getEpochSecond();
-        Map<String, AttributeValue> key = Map.of(
-                "pk", AttributeValue.fromS("RATE#" + bucket(scope, address)),
-                "sk", AttributeValue.fromS("LIMIT"));
-        var update = UpdateItemRequest.builder().tableName(table).key(key);
-        try {
-            client.updateItem(update.updateExpression("SET attempts = :one, expiresAt = :end")
-                    .conditionExpression("attribute_not_exists(pk) OR expiresAt <= :now")
-                    .expressionAttributeValues(Map.of(":one", AttributeValue.fromN("1"),
-                            ":end", AttributeValue.fromN(Long.toString(now + 600)),
-                            ":now", AttributeValue.fromN(Long.toString(now)))).build());
-        } catch (ConditionalCheckFailedException activeWindow) {
-            try {
-                client.updateItem(update.updateExpression("ADD attempts :one")
-                        .conditionExpression("attribute_exists(pk) AND attempts < :maximum")
-                        .expressionAttributeValues(Map.of(":one", AttributeValue.fromN("1"),
-                                ":maximum", AttributeValue.fromN(Integer.toString(maximum)))).build());
-            } catch (ConditionalCheckFailedException exhausted) {
-                throw new ApiFailure(429, "rate_limited");
-            }
-        }
+        store.ensureReady();
+        // Reset expired windows during the update, even when TTL cleanup has not run yet.
+        var previousEnd = new Document("$ifNull", List.of("$expiresAt", new Date(0)));
+        var expired = new Document("$lte", List.of(previousEnd, "$$NOW"));
+        var incremented = new Document("$add", List.of(new Document("$ifNull", List.of("$attempts", 0)), 1));
+        var capped = new Document("$min", List.of(maximum + 1, incremented));
+        var count = new Document("$cond", List.of(expired, 1, capped));
+        var newEnd = new Document("$add", List.of("$$NOW", 600_000));
+        var end = new Document("$cond", List.of(expired, newEnd, "$expiresAt"));
+        var update = new Document("$set", new Document("attempts", count).append("expiresAt", end));
+        var result = store.attempts.findOneAndUpdate(eq("_id", bucket(scope, address)), List.of(update),
+                new FindOneAndUpdateOptions().upsert(true).returnDocument(ReturnDocument.AFTER));
+        if (MongoStore.number(result, "attempts") > maximum) throw new ApiFailure(429, "rate_limited");
     }
 
     private static String bucket(String scope, String address) {

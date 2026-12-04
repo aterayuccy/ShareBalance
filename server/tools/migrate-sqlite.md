@@ -1,17 +1,16 @@
-# Move the existing accounts and portfolios to DynamoDB
+# Move existing accounts and portfolios to MongoDB
 
-The one-time importer reads both Share Balance SQLite formats. It preserves usernames, existing password hashes, account and portfolio IDs, saved names, UTC timestamps, editable draft contents and the old single-portfolio slot. It also reserves previously issued IDs for deleted records. Users sign in again after the switch to Java.
+The importer reads both Share Balance SQLite formats. It preserves usernames, password hashes, account and portfolio IDs, optional names, timestamps and draft contents. It also preserves each user's original single-portfolio slot and the SQLite sequence values, including IDs issued to records that were later deleted.
 
-1. Prepare an empty DynamoDB table in the application's AWS account and region, with String partition key `pk` and String sort key `sk`. Give the migration identity `DescribeTable`, `Scan` and `PutItem` on this table. Use a private host with Python 3 and install the AWS SDK there with `python3 -m pip install boto3` in a virtual environment.
-2. Stop writes to the SQLite-backed site before the final copy. Use SQLite's backup facility to make a consistent backup of `accounts.sqlite` (default source directory on alwaysdata is `~/.sharebalance-data`). Keep this file outside the repository and the web root. Keep both applications from writing until verification completes.
-3. Run the commands below from the checkout, specifying the region and table used by the Java service. The first command reads only the source. Apply verifies every destination record before writing missing items, then compares the full destination with the source. Verify can also run separately.
+1. Prepare a dedicated empty database on a MongoDB replica set. Set `MONGODB_URI` in your private environment to a connection string that includes the database name. Give the migration user `readWrite` on this database. In a Python 3 virtual environment, install the driver with `python3 -m pip install "pymongo>=4.10,<5"`.
+2. Stop writes to the SQLite-backed site and use SQLite's backup facility to take a consistent copy of `accounts.sqlite`. The default alwaysdata source directory is `~/.sharebalance-data`. Keep this backup outside the repository and web root. Keep normal application writes paused through verification.
+3. Run these commands against the same backup and destination:
 
    ```sh
    python3 server/tools/migrate_sqlite.py /private/path/accounts.sqlite
-   python3 server/tools/migrate_sqlite.py /private/path/accounts.sqlite --table "$DYNAMODB_TABLE" --region "$AWS_REGION" --apply
-   python3 server/tools/migrate_sqlite.py /private/path/accounts.sqlite --table "$DYNAMODB_TABLE" --region "$AWS_REGION" --verify
+   python3 server/tools/migrate_sqlite.py /private/path/accounts.sqlite --apply
+   python3 server/tools/migrate_sqlite.py /private/path/accounts.sqlite --verify
    ```
 
-4. If the import is interrupted, leave the site in maintenance mode and repeat apply using the same snapshot and destination. The tool can resume from a partial import. It stops on a conflicting or unrelated row and never overwrites an existing entry. If verification fails, keep serving from the original SQLite database until the discrepancy is resolved, and take a fresh final snapshot if the original accepts more changes. After verification, switch traffic to Java and check an existing login and its saved portfolios. Keep the private backup through the rollout. Reconcile any new DynamoDB writes before a later rollback to SQLite.
-
-For an offline rehearsal, use synthetic source data, DynamoDB Local and disposable AWS credentials. Add `--endpoint-url http://127.0.0.1:8000` to the apply and verify commands. Dry runs work without boto3. The importer prints counts and does not write export files.
+   The first command checks the source offline and prints counts. Apply checks existing destination documents, inserts missing documents and verifies the complete result. Verify runs that comparison without writing. A conflicting document stops the import.
+4. If interrupted, rerun apply using the same backup and database. Once verification succeeds, configure the Java app with the destination URI, check its readiness endpoint, sign in with an existing account and open a saved portfolio. Keep the backup through cutover. Any later rollback to SQLite must account for new writes made by the Java app.
