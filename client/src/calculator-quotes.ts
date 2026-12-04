@@ -14,7 +14,7 @@ export interface StockQuote extends Quote {
 export function quoteBatch() {
   const cache = new Map<string, Promise<Quote>>()
   async function fetchQuote(symbol: string): Promise<Quote> {
-    const url = new URL('api/quote.php', document.baseURI)
+    const url = new URL('api/quote', document.baseURI)
     url.searchParams.set('symbol', symbol)
     const response = await fetch(url, { signal: AbortSignal.timeout(20000), cache: 'no-store' })
     if (!response.ok) throw new Error('quote_failed')

@@ -103,7 +103,11 @@ public class YahooFinanceService {
         JsonNode meta = result.path("meta");
         Map<String, Object> output = new LinkedHashMap<>();
         output.put("symbol", symbol);
-        output.put("price", meta.path("regularMarketPrice").asDouble());
+        double price = meta.path("regularMarketPrice").asDouble();
+        if (!Double.isFinite(price) || price <= 0 || meta.path("currency").asText("").isBlank()) {
+            throw new IllegalArgumentException("Yahoo Finance 找不到標的：" + symbol);
+        }
+        output.put("price", price);
         output.put("currency", meta.path("currency").asText(""));
         output.put("marketTime", meta.path("regularMarketTime").asLong());
         output.put("fetchedAt", Instant.now().toString());
@@ -427,8 +431,8 @@ public class YahooFinanceService {
 
     private String normalizeSymbol(String raw) {
         if (raw == null || raw.isBlank()) throw new IllegalArgumentException("請輸入標的代號");
-        String symbol = raw.trim().toUpperCase();
-        if (!symbol.matches("[A-Z0-9.^=-]{1,24}")) throw new IllegalArgumentException("標的代號格式不正確");
+        String symbol = raw.trim().toUpperCase(Locale.ROOT);
+        if (!symbol.matches("[A-Z0-9._^=-]{1,24}")) throw new IllegalArgumentException("標的代號格式不正確");
         return symbol.matches("\\d{4,6}") ? symbol + ".TW" : symbol;
     }
 

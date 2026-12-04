@@ -12,41 +12,45 @@ Usernames must be unique. Passwords use at least 12 letters and digits combined,
 
 The Angular interface defaults to English and light mode. The top-right menu offers Traditional Chinese and a dark theme. These preferences are saved in the browser.
 
+## Java backend
+
+Java 21 and Spring Boot serve Angular, quotes and saved accounts on the same origin. The account API reads the same private `accounts.sqlite` file as the PHP release. Password hashes, portfolio IDs, optional names and mixed-market holdings remain compatible. Existing clients can still use `/api/account.php` and `/api/quote.php`. Browser sessions expire when the backend changes or restarts.
+
 ## Local development
 
-Use Node.js 22.12+ in the 22.x line or Node.js 24, and PHP 8.1+ with cURL and PDO SQLite. From the repository root, start the PHP API in PowerShell.
+Run `docker compose up --build`, then open [Share Balance on localhost](http://localhost:1010). Compose creates a development database in the `sqlite-data` volume on the first run.
+
+On Windows with Java 21 and Node.js 22.13+ or 24, run the following from the project root:
 
 ```powershell
-$env:SHAREBALANCE_DATA_DIR = Join-Path $PWD '.runtime/accounts'
-php -S 127.0.0.1:1010 -t alwaysdata/root
+$env:SHAREBALANCE_DATA_DIR = Join-Path $PWD '.runtime/local-sqlite'
+$env:SHAREBALANCE_ALLOW_CREATE = 'true'
+./server/start.ps1
 ```
 
-Start the Angular development server in a second terminal.
+For the Angular development server, run `npm ci` and `npm run dev` in `client`. Open [localhost:5173](http://localhost:5173). The dev server forwards API requests to port 1010.
+
+## Build and verify
 
 ```powershell
-cd client
-npm ci
-npm run dev
+npm --prefix client ci
+npm --prefix client test
+./alwaysdata/build.ps1
+node --test server/tests/accounts.test.mjs
 ```
 
-Open [localhost on port 5173](http://localhost:5173). The development server forwards API requests to port 1010.
+The build creates `server/target/demo-0.0.1-SNAPSHOT.jar` with Angular bundled inside. The HTTP suite launches the JAR on loopback using disposable SQLite files. It covers old passwords, multiple saved portfolios, the legacy single-portfolio format, and refusal to create an empty production database.
 
-## Verification
+## Deploy Java on the existing alwaysdata site
 
-```powershell
-cd client
-npm test
-npm run build
-cd ..
-node --test alwaysdata/tests/accounts.test.mjs
-```
+1. Stage the tested JAR outside the web root. Record the current PHP site settings and the resolved private data directory. The default for this installation is `/home/sharebalance/.sharebalance-data`; use the PHP site's actual `SHAREBALANCE_DATA_DIR` if set.
+2. Use `python3 alwaysdata/backup_sqlite.py /path/to/accounts.sqlite /private/backup/directory` to create and verify a consistent backup. Rehearse on a separate copy of that file named `accounts.sqlite`. Check Java readiness and the saved account and portfolio counts before cutover.
+3. Briefly stop site writes, take the final backup and keep it private. Change the original site's type to **User Program**. Set `JAVA_VERSION=21`, `SHAREBALANCE_DATA_DIR` to the existing private directory, `SHAREBALANCE_ALLOW_CREATE=false` and `SERVER_SERVLET_SESSION_COOKIE_SECURE=true`. Launch the staged JAR using the host's assigned port:
 
-The account integration test launches PHP with a disposable database. Set `PHP_BIN` to the PHP executable if necessary. The legacy Spring API tests can also be run with Java 21 and the Maven wrapper in `server`.
+   ```sh
+   java -Xms24m -Xmx96m -Xss512k -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -jar /path/to/sharebalance.jar --server.address=:: --server.port=$PORT
+   ```
 
-## Deployment
+4. Check `/api/ready` for HTTP 200, sign in again and verify an existing portfolio, plus a save/reload on a test account. For rollback, restore the previous PHP site settings and point them at the same SQLite file so post-cutover writes are retained. Use a backup for recovery only after reconciling any subsequent writes. [alwaysdata Java guide](https://help.alwaysdata.com/en/docs/web-hosting/languages/java/configuration/)
 
-On Windows, run `./alwaysdata/build.ps1` to build the Angular app into `alwaysdata/root`. The alwaysdata document root is `/home/sharebalance/portfolioallocator/alwaysdata/root`. PHP serves quotes and accounts. The SQLite database and session files live outside the document root and checkout, by default in `/home/sharebalance/.sharebalance-data`. Include this directory in private backups. Set `SHAREBALANCE_DATA_DIR` to override it.
-
-After pushing the build, enable the existing update task in the `sharebalance` alwaysdata account for one run. It runs `git -C /home/sharebalance/portfolioallocator pull --ff-only origin main`. Confirm the site serves the new build and pause the task again.
-
-For a container deployment, run `docker compose up --build` and open [localhost on port 1010](http://localhost:1010). The named volume holds the account database and sessions. The container also serves the legacy Spring stock and health endpoints. When deploying this image on Railway, mount a persistent volume at `/var/lib/sharebalance` for account storage.
+The separately maintained MongoDB implementation is available on the [Java/MongoDB branch](https://github.com/aterayuccy/ShareBalance/tree/codex/java-mongodb).

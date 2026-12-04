@@ -1,10 +1,15 @@
 services:
   app:
     build: .
-    ports:
-      - "${PORT:-1010}:1010"
+    restart: on-failure
+    environment:
+      SHAREBALANCE_DATA_DIR: /var/lib/sharebalance
+      SHAREBALANCE_ALLOW_CREATE: "true"
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "false"
     volumes:
-      - accounts:/var/lib/sharebalance
+      - sqlite-data:/var/lib/sharebalance
+    ports:
+      - "127.0.0.1:${PORT:-1010}:1010"
 
 volumes:
-  accounts:
+  sqlite-data:
