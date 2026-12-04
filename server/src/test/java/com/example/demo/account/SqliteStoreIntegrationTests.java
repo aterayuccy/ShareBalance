@@ -1,71 +1,76 @@
 package com.example.demo.account;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mongodb.client.MongoDatabase;
-import java.net.URI;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.condition.EnabledIf;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
+import org.junit.jupiter.api.io.TempDir;
 
-import static com.mongodb.client.model.Filters.eq;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@EnabledIf("localMongoConfigured")
-class MongoStoreIntegrationTests {
-    private static final String DATABASE = "sharebalance_junit_" + UUID.randomUUID().toString().replace("-", "");
-    private static final String ENDPOINT = System.getenv().getOrDefault("MONGODB_TEST_URI", System.getenv("MONGODB_URI"));
-    @Autowired MongoStore store;
-    @Autowired AccountAttempts attempts;
-    @Autowired PortfolioService portfolios;
-    @Autowired MongoDatabase database;
-    @Autowired ObjectMapper mapper;
+class SqliteStoreIntegrationTests {
+    @TempDir Path directory;
+    private SqliteStore store;
+    private PortfolioService portfolios;
+    private final ObjectMapper mapper = new ObjectMapper();
 
-    static boolean localMongoConfigured() {
-        if (ENDPOINT == null || ENDPOINT.isBlank()) return false;
-        URI uri = URI.create(ENDPOINT);
-        return "mongodb".equals(uri.getScheme()) && uri.getHost() != null
-                && Set.of("localhost", "127.0.0.1", "[::1]").contains(uri.getHost());
+    @BeforeEach
+    void startStore() {
+        store = new SqliteStore(directory.toString(), true);
+        store.checkReady();
+        portfolios = new PortfolioService(store, mapper);
     }
 
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry properties) {
-        URI uri = URI.create(ENDPOINT);
-        String query = uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery();
-        properties.add("sharebalance.mongodb.uri", () -> "mongodb://" + uri.getRawAuthority() + "/" + DATABASE + query);
+    private Connection openFixture() throws SQLException {
+        return DriverManager.getConnection("jdbc:sqlite:" + directory.resolve("accounts.sqlite"));
     }
 
-    @AfterAll
-    void dropTestDatabase() {
-        assertEquals(DATABASE, database.getName());
-        database.drop();
+    private long scalar(String query, long... values) throws SQLException {
+        try (var conn = openFixture(); var statement = conn.prepareStatement(query)) {
+            for (int i = 0; i < values.length; i++) statement.setLong(i + 1, values[i]);
+            try (var rows = statement.executeQuery()) {
+                assertTrue(rows.next());
+                return rows.getLong(1);
+            }
+        }
     }
 
     @Test
-    void attemptWindowResetsEvenBeforeTtlCleanup() {
+    void expiredAttemptsResetInPhpCompatibleWindow() throws Exception {
+        var attempts = new AccountAttempts(store);
         attempts.limit("register", "test-client", 2);
-        var bucket = store.attempts.find().first();
-        var key = eq("_id", bucket.getString("_id"));
+        long expiry = scalar("SELECT expires FROM attempts");
         attempts.limit("register", "test-client", 2);
         assertEquals(429, assertThrows(ApiFailure.class,
                 () -> attempts.limit("register", "test-client", 2)).status());
-        assertEquals(bucket.getDate("expiresAt"), store.attempts.find(key).first().getDate("expiresAt"));
-        store.attempts.updateOne(key, com.mongodb.client.model.Updates.set("expiresAt", new java.util.Date(0)));
+        assertEquals(expiry, scalar("SELECT expires FROM attempts"));
+        try (var conn = openFixture(); var statement = conn.createStatement()) {
+            statement.executeUpdate("UPDATE attempts SET expires=0");
+        }
         attempts.limit("register", "test-client", 2);
-        assertEquals(1, MongoStore.number(store.attempts.find(key).first(), "attempts"));
+        assertEquals(1, scalar("SELECT attempts FROM attempts"));
+    }
+
+    @Test
+    void failedPortfolioWriteRollsBackAllChanges() throws Exception {
+        var account = store.createAccount("Transaction", "test-hash");
+        assertThrows(ApiFailure.class, () -> store.writePortfolio(account, conn -> {
+            try (var stmt = conn.prepareStatement("INSERT INTO portfolios(account_id,snapshot) VALUES(?,'{}')")) {
+                stmt.setLong(1, account.id());
+                stmt.executeUpdate();
+            }
+            throw new ApiFailure(422, "portfolio_invalid");
+        }));
+        assertEquals(0, scalar("SELECT count(*) FROM portfolios WHERE account_id=?", account.id()));
+        assertEquals(account, store.findAccount(account.id()));
     }
 
     @Test
@@ -97,8 +102,8 @@ class MongoStoreIntegrationTests {
         }
         assertNull(store.findAccount(alice.id()));
         assertNull(store.findUsername("ALICE"));
-        assertEquals(0, database.getCollection("portfolios").countDocuments(eq("ownerId", alice.id())));
-        assertEquals(1, database.getCollection("portfolios").countDocuments(eq("ownerId", bob.id())));
+        assertEquals(0, scalar("SELECT count(*) FROM portfolios WHERE account_id=?", alice.id()));
+        assertEquals(1, scalar("SELECT count(*) FROM portfolios WHERE account_id=?", bob.id()));
         assertEquals(bob, store.findAccount(bob.id()));
         assertNotEquals(alice.id(), store.createAccount("alice", "new-hash").id());
     }

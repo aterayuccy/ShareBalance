@@ -17,6 +17,7 @@ RUN ./mvnw -B -DskipTests package
 FROM eclipse-temurin:21-jre-jammy
 WORKDIR /app
 COPY --from=server-build /app/server/target/demo-0.0.1-SNAPSHOT.jar /app/sharebalance.jar
+RUN mkdir -p /var/lib/sharebalance && chown 10001:10001 /var/lib/sharebalance
 USER 10001
 ENV PORT=1010 SERVER_SERVLET_SESSION_COOKIE_SECURE=true
 EXPOSE 1010

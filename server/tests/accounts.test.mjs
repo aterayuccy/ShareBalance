@@ -1,25 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { access, copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
-// Build the release JAR first. Each scenario uses its own database on a local replica set.
-// PYTHON_BIN must have pymongo for the SQLite importer and database cleanup.
-const endpoint = new URL(process.env.MONGODB_TEST_URI || process.env.MONGODB_URI ||
-  'mongodb://127.0.0.1:27017/sharebalance?replicaSet=rs0&directConnection=true')
-assert.equal(endpoint.protocol, 'mongodb:')
-assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname), 'Test MongoDB must be on loopback')
-const python = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'py' : 'python3')
+// Build the release JAR first. Each scenario opens an isolated copy of a PHP-format SQLite fixture.
 const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', 'java') : 'java'
 const jar = fileURLToPath(new URL('../target/demo-0.0.1-SNAPSHOT.jar', import.meta.url))
-const importer = fileURLToPath(new URL('../tools/migrate_sqlite.py', import.meta.url))
+
 function browser(origin, api = '/api/account') {
   let cookie = ''
   let csrf = ''
@@ -47,29 +41,66 @@ function browser(origin, api = '/api/account') {
   }
 }
 
-async function startAccountServer(t, seed) {
-  const database = 'sharebalance_http_' + randomUUID().replaceAll('-', '')
-  const uri = new URL(endpoint)
-  uri.pathname = '/' + database
-  const env = { ...process.env, MONGODB_URI: uri.href }
+const originalPassword = 'a'.repeat(150) + '2'
+// Produced by the PHP release for originalPassword.
+const originalHash = '$2y$10$rttQvH8Z3D5sS6Yj4Ru3Tu0bK9.xPGLSEnFkxNJjaVCX.e5i5pN/C'
+
+function seedPhpDatabase(file, version) {
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(`
+      CREATE TABLE accounts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+        password_hash TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 1);
+      CREATE TABLE attempts (bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires INTEGER NOT NULL);
+    `)
+    db.prepare('INSERT INTO accounts(id,username,password_hash,session_version) VALUES (17,?,?,3)')
+      .run('Legacy', originalHash)
+    if (version === 0) {
+      db.exec('CREATE TABLE portfolios (account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, snapshot TEXT NOT NULL)')
+      db.prepare('INSERT INTO portfolios VALUES (17,?)').run(JSON.stringify(mixedDraft))
+      return
+    }
+    db.exec(`
+      CREATE TABLE portfolios (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        name TEXT NOT NULL DEFAULT '', snapshot TEXT NOT NULL, saved_at TEXT,
+        legacy_slot INTEGER CHECK (legacy_slot = 1), UNIQUE(account_id, legacy_slot));
+      CREATE INDEX portfolios_recent ON portfolios(account_id, saved_at DESC, id DESC);
+      PRAGMA user_version = 1;`)
+    db.prepare('INSERT INTO accounts(id,username,password_hash) VALUES (18,?,?)').run('OtherOwner', originalHash)
+    const insert = db.prepare('INSERT INTO portfolios VALUES (?, ?, ?, ?, ?, ?)')
+    insert.run(31, 17, '', JSON.stringify(mixedDraft), null, 1)
+    insert.run(42, 17, '長期組合', JSON.stringify(mixedDraft), '2026-11-01T12:00:00.000Z', null)
+    insert.run(55, 18, 'Other', JSON.stringify(mixedDraft), '2026-12-01T12:00:00.000Z', null)
+    insert.run(90, 18, '', '{}', null, null)
+    db.exec('DELETE FROM portfolios WHERE id = 90')
+  } finally {
+    db.close()
+  }
+}
+
+async function startAccountServer(t, { version = 1, missing = false } = {}) {
+  const directory = await mkdtemp(join(tmpdir(), 'sharebalance-http-'))
   let server
   let closed
   t.after(async () => {
-    if (server) {
-      server.kill()
-      await closed
+    try {
+      if (server) {
+        server.kill()
+        await closed
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true })
     }
-    const cleanup = `
-import os, sys
-from pymongo import MongoClient
-with MongoClient(os.environ["MONGODB_URI"], serverSelectionTimeoutMS=5000) as client:
-    database = client.get_default_database()
-    assert database.name == sys.argv[1]
-    client.drop_database(database.name)
-`
-    execFileSync(python, ['-c', cleanup, database], { env, windowsHide: true })
   })
-  if (seed) await seed(env)
+  const source = join(directory, 'fixture.sqlite')
+  const sqlite = join(directory, 'accounts.sqlite')
+  if (!missing) {
+    seedPhpDatabase(source, version)
+    await copyFile(source, sqlite)
+  }
+  const env = { ...process.env, SHAREBALANCE_DATA_DIR: directory, SHAREBALANCE_ALLOW_CREATE: 'false' }
   const listener = createServer()
   listener.listen(0, '127.0.0.1')
   await once(listener, 'listening')
@@ -88,16 +119,20 @@ with MongoClient(os.environ["MONGODB_URI"], serverSelectionTimeoutMS=5000) as cl
   while (Date.now() < deadline && server.exitCode === null) {
     try {
       const response = await fetch(origin + '/api/ready', { signal: AbortSignal.timeout(1500) })
-      if (response.ok && (await response.json()).status === 'ready') { ready = true; break }
+      const expectedStatus = missing ? 503 : 200
+      if (response.status === expectedStatus && (await response.json()).status === (missing ? 'unavailable' : 'ready')) {
+        ready = true
+        break
+      }
     } catch { /* The HTTP listener may still be starting. */ }
     await delay(200)
   }
   assert.ok(ready, 'Java /api/ready did not become available. ' + logs)
-  return origin
+  return { origin, sqlite, source }
 }
 
 test('account and portfolio ownership across real Java HTTP sessions', async t => {
-  const origin = await startAccountServer(t)
+  const { origin } = await startAccountServer(t)
   const alice = browser(origin)
   const otherSession = browser(origin, '/api/account.php') // Cached clients from the PHP release.
   const bob = browser(origin)
@@ -165,7 +200,7 @@ const mixedDraft = {
 }
 
 test('unnamed and named portfolios stay independent across sessions and owners', async t => {
-  const origin = await startAccountServer(t)
+  const { origin } = await startAccountServer(t)
   const alice = browser(origin)
   const bob = browser(origin)
   await alice('session')
@@ -214,34 +249,11 @@ test('unnamed and named portfolios stay independent across sessions and owners',
   assert.equal((await alice('portfolio-get', undefined, { id: third.id })).summary.name, '退休投資')
 })
 
-async function seedSinglePortfolio(env) {
-  const directory = await mkdtemp(join(tmpdir(), 'sharebalance-test-'))
-  const sqlite = join(directory, 'accounts.sqlite')
-  // Hash produced by the PHP release for 150 "a" characters followed by "2".
-  const hash = '$2y$10$rttQvH8Z3D5sS6Yj4Ru3Tu0bK9.xPGLSEnFkxNJjaVCX.e5i5pN/C'
-  const script = `
-import sqlite3, sys
-with sqlite3.connect(sys.argv[1]) as db:
-    db.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL COLLATE NOCASE UNIQUE, password_hash TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 1)")
-    db.execute("CREATE TABLE portfolios (account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, snapshot TEXT NOT NULL)")
-    db.execute("INSERT INTO accounts(id,username,password_hash) VALUES (17,'Legacy',?)", (sys.argv[2],))
-    db.execute("INSERT INTO portfolios(account_id,snapshot) VALUES (17,?)", (sys.argv[3],))
-`
-  try {
-    execFileSync(python, ['-c', script, sqlite, hash, JSON.stringify(mixedDraft)], { env, windowsHide: true })
-    for (const mode of ['--apply', '--apply', '--verify']) {
-      execFileSync(python, [importer, sqlite, mode], { env, windowsHide: true })
-    }
-  } finally {
-    await rm(directory, { recursive: true, force: true })
-  }
-}
-
 test('old single-slot data migrates once and legacy operations only affect that slot', async t => {
-  const origin = await startAccountServer(t, seedSinglePortfolio)
+  const { origin } = await startAccountServer(t, { version: 0 })
   const user = browser(origin)
   await user('session')
-  const session = await user('login', { username: 'Legacy', password: 'a'.repeat(150) + '2' })
+  const session = await user('login', { username: 'Legacy', password: originalPassword })
   assert.equal(session.accountId, 17)
   const { portfolios } = await user('portfolios')
   assert.equal(portfolios.length, 1)
@@ -262,4 +274,46 @@ test('old single-slot data migrates once and legacy operations only affect that 
   await user('portfolio', { portfolio: changed })
   assert.equal((await user('portfolios')).portfolios.length, 2)
   assert.deepEqual((await user('portfolio-get', undefined, { id: independent.id })).portfolio, mixedDraft)
+})
+
+
+test('existing PHP v1 database keeps account IDs, multiple portfolios and PHP-readable writes', async t => {
+  const { origin, sqlite, source } = await startAccountServer(t)
+  const user = browser(origin)
+  await user('session')
+  assert.equal((await user('login', { username: 'LEGACY', password: originalPassword })).accountId, 17)
+  const before = (await user('portfolios')).portfolios
+  assert.deepEqual(before.map(p => [p.id, p.name, p.savedAt]), [
+    [42, '長期組合', '2026-11-01T12:00:00.000Z'], [31, '', null],
+  ])
+  await user('portfolio-get', undefined, { id: 55, status: 404 })
+  assert.deepEqual((await user('portfolio-get', undefined, { id: 42 })).portfolio, mixedDraft)
+  const { summary } = await user('portfolio-save', { name: 'New', portfolio: mixedDraft })
+  assert.ok(summary.id > 90)
+  await user('portfolio-rename', { id: 42, name: 'Edited' })
+
+  for (const [file, original] of [[source, true], [sqlite, false]]) {
+    const db = new DatabaseSync(file, { readOnly: true })
+    try {
+      assert.equal(db.prepare('PRAGMA user_version').get().user_version, 1)
+      assert.equal(db.prepare('SELECT password_hash FROM accounts WHERE id=17').get().password_hash, originalHash)
+      assert.equal(db.prepare('SELECT name FROM portfolios WHERE account_id=17 AND id=42').get().name,
+        original ? '長期組合' : 'Edited')
+      assert.equal(db.prepare('SELECT count(*) AS n FROM portfolios WHERE account_id=18').get().n, 1)
+      const added = db.prepare('SELECT snapshot FROM portfolios WHERE account_id=17 AND id=?').get(summary.id)
+      if (original) assert.equal(added, undefined)
+      else assert.deepEqual(JSON.parse(added.snapshot), mixedDraft)
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+    } finally {
+      db.close()
+    }
+  }
+})
+
+test('production mode reports unavailable without creating a missing SQLite database', async t => {
+  const { origin, sqlite } = await startAccountServer(t, { missing: true })
+  const user = browser(origin)
+  await user('session')
+  await user('login', { username: 'Legacy', password: originalPassword }, { status: 503 })
+  await assert.rejects(access(sqlite), { code: 'ENOENT' })
 })

@@ -1,7 +1,7 @@
 package com.example.demo.controller;
 
-import com.example.demo.account.MongoStore;
-import com.mongodb.MongoException;
+import com.example.demo.account.SqliteStore;
+
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -9,9 +9,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class ReadinessController {
-    private final MongoStore store;
+    private final SqliteStore store;
 
-    public ReadinessController(MongoStore store) {
+    public ReadinessController(SqliteStore store) {
         this.store = store;
     }
 
@@ -20,7 +20,7 @@ public class ReadinessController {
         try {
             store.checkReady();
             return ResponseEntity.ok(Map.of("status", "ready"));
-        } catch (MongoException unavailable) {
+        } catch (SqliteStore.Unavailable unavailable) {
             return ResponseEntity.status(503).body(Map.of("status", "unavailable"));
         }
     }

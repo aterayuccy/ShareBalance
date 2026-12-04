@@ -14,38 +14,43 @@ The Angular interface defaults to English and light mode. The top-right menu off
 
 ## Java backend
 
-Spring Boot 3 and Java 21 serve the Angular app and its same-origin APIs. `/api/quote` fetches stock, ETF and exchange-rate quotes. `/api/account` manages sessions, accounts and portfolios. Previous clients can still call the Java handlers at their original URLs. MongoDB stores accounts, saved portfolios and login attempt counters. Browser sessions expire on a server restart. `/api/health` checks the web process and `/api/ready` checks database readiness.
+Java 21 and Spring Boot serve Angular, quotes and saved accounts on the same origin. The account API reads the same private `accounts.sqlite` file as the PHP release. Password hashes, portfolio IDs, optional names and mixed-market holdings remain compatible. Existing clients can still use `/api/account.php` and `/api/quote.php`. Browser sessions expire when the backend changes or restarts.
 
-## Run locally
+## Local development
 
-Run `docker compose up --build` and open [Share Balance on localhost](http://localhost:1010). Compose starts Java and a single-node MongoDB replica set. Both ports bind to loopback. The `mongo-data` volume keeps your data across restarts.
+Run `docker compose up --build`, then open [Share Balance on localhost](http://localhost:1010). Compose creates a development database in the `sqlite-data` volume on the first run.
 
-For frontend and backend development, run `docker compose up -d --wait mongo` or use an existing MongoDB replica set. Install Java 21 and Node.js 22.12+ or 24. From the project root on Windows, start the backend:
+On Windows with Java 21 and Node.js 22.13+ or 24, run the following from the project root:
 
 ```powershell
-$env:MONGODB_URI = 'mongodb://127.0.0.1:27017/sharebalance?replicaSet=rs0&directConnection=true'
+$env:SHAREBALANCE_DATA_DIR = Join-Path $PWD '.runtime/local-sqlite'
+$env:SHAREBALANCE_ALLOW_CREATE = 'true'
 ./server/start.ps1
 ```
 
-In another terminal run `npm ci` and `npm run dev` in `client`, then open [the Angular development server](http://localhost:5173). Its API requests go to Spring Boot on port 1010.
+For the Angular development server, run `npm ci` and `npm run dev` in `client`. Open [localhost:5173](http://localhost:5173). The dev server forwards API requests to port 1010.
 
 ## Build and verify
 
-With Java 21, Python 3 with PyMongo 4 and the local replica set running, use the following commands from the repository root. The database integration tests use disposable test databases. Set `PYTHON_BIN` if the HTTP tests need a specific Python executable.
-
 ```powershell
-$env:MONGODB_TEST_URI = 'mongodb://127.0.0.1:27017/sharebalance_test?replicaSet=rs0&directConnection=true'
 npm --prefix client ci
 npm --prefix client test
 ./alwaysdata/build.ps1
 node --test server/tests/accounts.test.mjs
-python -m unittest discover -s server/tools -p 'test_*.py'
 ```
 
-The build produces `server/target/demo-0.0.1-SNAPSHOT.jar` with Angular bundled inside. Run it with `java -jar server/target/demo-0.0.1-SNAPSHOT.jar` and the same `MONGODB_URI` as above.
+The build creates `server/target/demo-0.0.1-SNAPSHOT.jar` with Angular bundled inside. The HTTP suite launches the JAR on loopback using disposable SQLite files. It covers old passwords, multiple saved portfolios, the legacy single-portfolio format, and refusal to create an empty production database.
 
-## Deploy and migrate existing accounts
+## Deploy Java on the existing alwaysdata site
 
-1. Use a dedicated database on a MongoDB replica set (such as MongoDB Atlas). Configure `MONGODB_URI` in the hosting account's private environment with the database name in the URI and an identity with `readWrite` on that database. With Atlas, allow the Java host's outgoing IP and use the cluster's TLS connection string. The backend uses transactions for changes spanning accounts and portfolios.
-2. Stop writes to the existing SQLite-backed site and make a consistent backup. Follow the [SQLite import and verification procedure](server/tools/migrate-sqlite.md) before serving the MongoDB-backed application. Existing passwords and portfolio ownership are preserved. Users sign in again after the switch.
-3. Build off-host and upload the JAR outside the public document root. Under **Web → Sites**, choose **User program** with Java 21 and the command `java -jar /path/to/sharebalance.jar --server.address=:: --server.port=$PORT`. Set `SERVER_SERVLET_SESSION_COOKIE_SECURE=true`. Verify `/api/ready`, an existing login and a saved portfolio before reopening writes. [alwaysdata Java deployment guide](https://help.alwaysdata.com/en/docs/web-hosting/languages/java/configuration/)
+1. Stage the tested JAR outside the web root. Record the current PHP site settings and the resolved private data directory. The default for this installation is `/home/sharebalance/.sharebalance-data`; use the PHP site's actual `SHAREBALANCE_DATA_DIR` if set.
+2. Use `python3 alwaysdata/backup_sqlite.py /path/to/accounts.sqlite /private/backup/directory` to create and verify a consistent backup. Rehearse on a separate copy of that file named `accounts.sqlite`. Check Java readiness and the saved account and portfolio counts before cutover.
+3. Briefly stop site writes, take the final backup and keep it private. Change the original site's type to **User Program**. Set `JAVA_VERSION=21`, `SHAREBALANCE_DATA_DIR` to the existing private directory, `SHAREBALANCE_ALLOW_CREATE=false` and `SERVER_SERVLET_SESSION_COOKIE_SECURE=true`. Launch the staged JAR using the host's assigned port:
+
+   ```sh
+   java -Xms24m -Xmx96m -Xss512k -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -jar /path/to/sharebalance.jar --server.address=:: --server.port=$PORT
+   ```
+
+4. Check `/api/ready` for HTTP 200, sign in again and verify an existing portfolio, plus a save/reload on a test account. For rollback, restore the previous PHP site settings and point them at the same SQLite file so post-cutover writes are retained. Use a backup for recovery only after reconciling any subsequent writes. [alwaysdata Java guide](https://help.alwaysdata.com/en/docs/web-hosting/languages/java/configuration/)
+
+The separately maintained MongoDB implementation is available on the [Java/MongoDB branch](https://github.com/aterayuccy/ShareBalance/tree/codex/java-mongodb).

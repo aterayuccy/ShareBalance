@@ -1,38 +1,15 @@
 services:
-  mongo:
-    image: mongo:8.0
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
-    volumes:
-      - mongo-data:/data/db
-    ports:
-      - "127.0.0.1:27017:27017"
-    healthcheck:
-      test:
-        - CMD
-        - mongosh
-        - --quiet
-        - --eval
-        - |
-          const hello = db.hello();
-          if (hello.isWritablePrimary) quit(0);
-          if (hello.isreplicaset && !hello.setName) {
-            db.adminCommand({replSetInitiate: {_id: "rs0", members: [{_id: 0, host: "mongo:27017"}]}});
-          }
-          quit(1);
-      interval: 5s
-      timeout: 5s
-      retries: 20
   app:
     build: .
-    depends_on:
-      mongo:
-        condition: service_healthy
     restart: on-failure
     environment:
-      MONGODB_URI: mongodb://mongo:27017/sharebalance?replicaSet=rs0
+      SHAREBALANCE_DATA_DIR: /var/lib/sharebalance
+      SHAREBALANCE_ALLOW_CREATE: "true"
       SERVER_SERVLET_SESSION_COOKIE_SECURE: "false"
+    volumes:
+      - sqlite-data:/var/lib/sharebalance
     ports:
       - "127.0.0.1:${PORT:-1010}:1010"
 
 volumes:
-  mongo-data:
+  sqlite-data:

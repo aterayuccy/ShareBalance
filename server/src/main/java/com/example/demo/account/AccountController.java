@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.WebUtils;
-import com.mongodb.MongoException;
+
 
 @RestController
 @RequestMapping({"/api/account", "/api/account.php"})
@@ -36,12 +36,12 @@ public class AccountController {
     private static final Pattern USERNAME = Pattern.compile("[\\p{L}\\p{N}._-]{1,40}");
     private static final int BODY_LIMIT = 65536;
 
-    private final MongoStore store;
+    private final SqliteStore store;
     private final PortfolioService portfolios;
     private final AccountAttempts attempts;
     private final ObjectReader reader;
 
-    AccountController(MongoStore store, PortfolioService portfolios, AccountAttempts attempts, ObjectMapper mapper) {
+    AccountController(SqliteStore store, PortfolioService portfolios, AccountAttempts attempts, ObjectMapper mapper) {
         this.store = store;
         this.portfolios = portfolios;
         this.attempts = attempts;
@@ -63,7 +63,7 @@ public class AccountController {
             if (login == null) {
                 login = setLogin(session, null);
             }
-            MongoStore.Account account = null;
+            SqliteStore.Account account = null;
             if (login.id() != null) {
                 account = store.findAccount(login.id());
                 if (account == null || account.version() != login.version()) {
@@ -90,7 +90,7 @@ public class AccountController {
         }
     }
 
-    private Object post(String action, JsonNode body, MongoStore.Account account, HttpServletRequest request) {
+    private Object post(String action, JsonNode body, SqliteStore.Account account, HttpServletRequest request) {
         if ("register".equals(action)) {
             attempts.limit("register", request.getRemoteAddr(), 15);
             String name = username(body);
@@ -116,7 +116,7 @@ public class AccountController {
         };
     }
 
-    private AccountView manage(String action, JsonNode body, MongoStore.Account account,
+    private AccountView manage(String action, JsonNode body, SqliteStore.Account account,
                                HttpServletRequest request) {
         attempts.limit("authenticate", request.getRemoteAddr(), 40);
         if (!AccountPasswords.matches(text(body, "currentPassword"), account.passwordHash())) {
@@ -163,7 +163,7 @@ public class AccountController {
         return name.trim();
     }
 
-    private static void requireAccount(MongoStore.Account account) {
+    private static void requireAccount(SqliteStore.Account account) {
         if (account == null) throw new ApiFailure(401, "auth_required");
     }
 
@@ -175,7 +175,7 @@ public class AccountController {
         }
     }
 
-    private static Login setLogin(HttpSession session, MongoStore.Account account) {
+    private static Login setLogin(HttpSession session, SqliteStore.Account account) {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         Login login = new Login(account == null ? null : account.id(), account == null ? 0 : account.version(),
@@ -184,12 +184,12 @@ public class AccountController {
         return login;
     }
 
-    private static AccountView rotate(HttpServletRequest request, MongoStore.Account account) {
+    private static AccountView rotate(HttpServletRequest request, SqliteStore.Account account) {
         request.changeSessionId();
         return view(account, setLogin(request.getSession(), account));
     }
 
-    private static AccountView view(MongoStore.Account account, Login login) {
+    private static AccountView view(SqliteStore.Account account, Login login) {
         return new AccountView(login.id(), account == null ? null : account.username(), login.csrf());
     }
 
@@ -198,8 +198,8 @@ public class AccountController {
         return ResponseEntity.status(error.status()).body(Map.of("error", error.getMessage()));
     }
 
-    @ExceptionHandler(MongoException.class)
-    public ResponseEntity<Map<String, String>> unavailable(MongoException error) {
+    @ExceptionHandler(SqliteStore.Unavailable.class)
+    public ResponseEntity<Map<String, String>> unavailable(SqliteStore.Unavailable error) {
         LOG.warn("Account database unavailable ({})", error.getClass().getSimpleName());
         return ResponseEntity.status(503).body(Map.of("error", "server_error"));
     }
