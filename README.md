@@ -14,7 +14,7 @@ The Angular interface defaults to English and light mode. The top-right menu off
 
 ## Java backend
 
-Java 21 and Spring Boot serve Angular, quotes and saved accounts on the same origin. The account API reads the same private `accounts.sqlite` file as the PHP release. Password hashes, portfolio IDs, optional names and mixed-market holdings remain compatible. Existing clients can still use `/api/account.php` and `/api/quote.php`. Browser sessions expire when the backend changes or restarts.
+Java 21 and Spring Boot serve Angular, quotes and saved accounts on the same origin. The account API reads the same private `accounts.sqlite` file as the PHP release. Password hashes, portfolio IDs, optional names and mixed-market holdings remain compatible. Use `/api/account` for account and portfolio operations and `/api/quote` for market data. Browser sessions expire when the backend changes or restarts.
 
 ## Local development
 
@@ -43,7 +43,7 @@ The build creates `server/target/demo-0.0.1-SNAPSHOT.jar` with Angular bundled i
 
 ## Deploy Java on the existing alwaysdata site
 
-1. Stage the tested JAR outside the web root. Record the current PHP site settings and the resolved private data directory. The default for this installation is `/home/sharebalance/.sharebalance-data`; use the PHP site's actual `SHAREBALANCE_DATA_DIR` if set.
+1. Stage the tested JAR in a separate private release directory. Record the currently deployed JAR and the site's `SHAREBALANCE_DATA_DIR`. This installation uses `/home/sharebalance/.sharebalance-data`.
 2. Use `python3 alwaysdata/backup_sqlite.py /path/to/accounts.sqlite /private/backup/directory` to create and verify a consistent backup. Rehearse on a separate copy of that file named `accounts.sqlite`. Check Java readiness and the saved account and portfolio counts before cutover.
 3. Briefly stop site writes, take the final backup and keep it private. Change the original site's type to **User Program**. Set `JAVA_VERSION=21`, `SHAREBALANCE_DATA_DIR` to the existing private directory, `SHAREBALANCE_ALLOW_CREATE=false` and `SERVER_SERVLET_SESSION_COOKIE_SECURE=true`. Launch the staged JAR using the host's assigned port:
 
@@ -51,6 +51,6 @@ The build creates `server/target/demo-0.0.1-SNAPSHOT.jar` with Angular bundled i
    java -Xms24m -Xmx96m -Xss512k -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -jar /path/to/sharebalance.jar --server.address=:: --server.port=$PORT
    ```
 
-4. Check `/api/ready` for HTTP 200, sign in again and verify an existing portfolio, plus a save/reload on a test account. For rollback, restore the previous PHP site settings and point them at the same SQLite file so post-cutover writes are retained. Use a backup for recovery only after reconciling any subsequent writes. [alwaysdata Java guide](https://help.alwaysdata.com/en/docs/web-hosting/languages/java/configuration/)
+4. Check `/api/ready` for HTTP 200, sign in again and verify an existing portfolio, plus a save/reload on a test account. For rollback, select the previous Java release and keep the same SQLite file so writes made since deployment are retained. Use a backup for recovery only after reconciling any subsequent writes. [alwaysdata Java guide](https://help.alwaysdata.com/en/docs/web-hosting/languages/java/configuration/)
 
 The separately maintained MongoDB implementation is available on the [Java/MongoDB branch](https://github.com/aterayuccy/ShareBalance/tree/codex/java-mongodb).

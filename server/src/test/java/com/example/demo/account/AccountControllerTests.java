@@ -36,7 +36,7 @@ class AccountControllerTests {
     void loginRotatesTokensChecksPortfolioOwnerAndExpiresOnPasswordVersionChange() throws Exception {
         var session = new MockHttpSession();
         String guestId = session.getId();
-        String guest = mvc.perform(get("/api/account.php").session(session))
+        String guest = mvc.perform(get("/api/account").session(session))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andReturn().getResponse().getContentAsString();
         String token = json.readTree(guest).get("csrf").asText();

@@ -14,13 +14,13 @@ import { fileURLToPath } from 'node:url'
 const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', 'java') : 'java'
 const jar = fileURLToPath(new URL('../target/demo-0.0.1-SNAPSHOT.jar', import.meta.url))
 
-function browser(origin, api = '/api/account') {
+function browser(origin) {
   let cookie = ''
   let csrf = ''
   return async (action, data, options = {}) => {
     const params = new URLSearchParams({ action })
     if (options.id !== undefined) params.set('id', String(options.id))
-    const response = await fetch(origin + api + '?' + params, {
+    const response = await fetch(origin + '/api/account?' + params, {
       method: data === undefined ? 'GET' : 'POST',
       headers: {
         Cookie: cookie,
@@ -134,7 +134,11 @@ async function startAccountServer(t, { version = 1, missing = false } = {}) {
 test('account and portfolio ownership across real Java HTTP sessions', async t => {
   const { origin } = await startAccountServer(t)
   const alice = browser(origin)
-  const otherSession = browser(origin, '/api/account.php') // Cached clients from the PHP release.
+  for (const path of ['/api/account.php', '/api/quote.php']) {
+    assert.equal((await fetch(origin + path)).status, 404, path)
+  }
+  assert.equal((await fetch(origin + '/api/quote')).status, 400)
+  const otherSession = browser(origin)
   const bob = browser(origin)
   for (const request of [alice, otherSession, bob]) {
     const session = await request('session')

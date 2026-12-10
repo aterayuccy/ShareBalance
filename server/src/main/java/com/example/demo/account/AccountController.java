@@ -27,7 +27,7 @@ import org.springframework.web.util.WebUtils;
 
 
 @RestController
-@RequestMapping({"/api/account", "/api/account.php"})
+@RequestMapping("/api/account")
 public class AccountController {
     private static final Logger LOG = LoggerFactory.getLogger(AccountController.class);
     private static final SecureRandom RANDOM = new SecureRandom();
