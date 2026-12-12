@@ -1,25 +1,29 @@
 :host { display: block; min-width: 0; }
-.editor { display: grid; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
-.toolbar, .actions, .dialog-actions { display: flex; align-items: center; gap: 7px; }
-.title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.editor { display: grid; gap: 14px; }
+.title, .dialog-actions { display: flex; align-items: center; gap: 8px; }
+.title { justify-content: space-between; flex-wrap: wrap; }
+.title h2 { min-width: 0; overflow-wrap: anywhere; }
+.actions { display: grid; grid-template-columns: 1.25fr 1.1fr .7fr 1fr; gap: 7px; }
+.actions button { min-height: 42px; padding: .45rem .2rem; font-size: .9rem; }
+.actions .new { font-size: 1.2rem; line-height: 1; }
+.actions .danger:enabled:hover { border-color: var(--danger); }
+.actions .danger:disabled { color: var(--muted); }
 h2 { margin: 0; font-size: .98rem; font-weight: 650; }
 .unsaved, p, small, label { color: var(--muted); font-size: .84rem; }
+.success { color: var(--success); font-size: .84rem; }
 .unsaved { display: inline-flex; gap: 6px; align-items: center; }
 .unsaved::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 button, input { min-width: 0; border: 1px solid var(--border); border-radius: 9px; color: var(--text); background: var(--surface); }
 button { min-height: 36px; padding: .4rem .75rem; font-weight: 600; }
 button:hover:enabled { border-color: var(--accent); }
 button:disabled { opacity: .55; }
-.icon { flex: none; width: 36px; height: 36px; padding: 0; line-height: 1; font-size: 1.25rem; }
-.toolbar .icon { width: 42px; height: 42px; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-.actions .primary { margin-inline-end: auto; }
 .danger { color: var(--danger); }
 .list { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
 .option { display: flex; width: 100%; align-items: center; gap: 16px; text-align: start; padding: 18px clamp(14px, 2.6vw, 24px); border: 0; border-radius: 0; }
 .option + .option { border-top: 1px solid var(--border); }
 .option:focus-visible { outline-offset: -3px; }
-.option:hover:enabled, .more button:hover:enabled { background: var(--surface-alt); }
+.option:hover:enabled { background: var(--surface-alt); }
 .option-text { display: grid; gap: 5px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .option small, time { color: var(--muted); font-size: .85rem; font-weight: 400; }
 .active { font-size: .8rem; color: var(--accent); }
@@ -33,8 +37,6 @@ button:disabled { opacity: .55; }
   .option time { grid-column: 1 / 3; }
   .option .chevron { grid-column: 3; grid-row: 1; }
 }
-.more { display: flex; flex-wrap: wrap; justify-content: flex-end; }
-.more button { border-color: transparent; font-size: .85rem; }
 .notice { margin: .3rem; }
 dialog { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; width: min(410px, calc(100% - 32px)); padding: 1.4rem; box-shadow: var(--shadow); }
 dialog::backdrop { background: rgb(5 20 26 / .45); }

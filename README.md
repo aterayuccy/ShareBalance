@@ -6,11 +6,11 @@ Calculate how many shares to buy or sell to reach your desired allocation. Add s
 
 Choose TWD or USD to value the portfolio. Each row shows the stock price in its quoted currency and the exchange rate into the selected currency. Refresh prices and exchange rates together. Trade estimates allow fractional shares and exclude fees and taxes.
 
-Guests can use the full calculator. Sign in to save multiple portfolios, including unfinished drafts, and load them on another device. Each portfolio can mix stocks and ETFs across supported markets and stores its own holdings, desired weights, currency and cash flow. Open **Portfolio management** from the avatar menu at `/portfolio`. Select a portfolio to open it in the calculator at `/` and refresh its quotes, or use **+** to start a new one. Names are optional. Unnamed portfolios appear under the local date and time of their last save. You can rename a portfolio, save a copy, or delete it.
+Guests can use the full calculator. Sign in to save multiple portfolios, including unfinished drafts, and load them on another device. Each portfolio can mix stocks and ETFs across supported markets and stores its own holdings, desired weights, currency and cash flow. Open **Portfolio management** from the avatar menu at `/portfolio`. Select a portfolio to open it in the calculator at `/` and refresh its quotes, or use **+** to start a new one. Names are optional. Unnamed portfolios appear under the local date and time of their last save. Below the refresh button, use **Name** to name a portfolio and **Save** to store it. **Save as** creates a separate copy of a saved portfolio. Named portfolios can be renamed or deleted.
 
 The sign-in form creates an account for a new username and verifies the password for a returning user. Passwords use at least 12 letters and digits combined, including at least one of each. Account management supports changing the username or password and deleting the account with its saved portfolios.
 
-The calculator links to a bilingual [user guide](https://sharebalance.alwaysdata.net/guide). The Angular interface defaults to English and light mode. The top-right menu offers Traditional Chinese and a dark theme. These preferences are saved in the browser.
+The calculator and portfolio list link to a bilingual [user guide](https://sharebalance.alwaysdata.net/guide). The Angular interface defaults to English and light mode. The top-right menu offers Traditional Chinese and a dark theme. These preferences are saved in the browser.
 
 ## Java backend
 

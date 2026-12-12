@@ -1,47 +1,49 @@
 <main [class]="managing ? 'portfolio-page' : 'workspace-layout'">
-  <section [class.settings-card]="!managing"
+  <section [class.settings-column]="!managing"
       [attr.aria-label]="managing ? t('Portfolio management', '投資組合管理') : t('Portfolio settings', '組合設定')">
-    @if (ownerId(); as id) {
-      <app-saved-portfolio [accountId]="id" [lang]="language()" [draft]="draft()" [managing]="managing"
-          (loaded)="restore($event)" (home)="home.emit()" />
-    }
     @if (!managing) {
-      <form class="search" (submit)="add($event)">
-        <input #ticker [value]="symbol()" (input)="symbol.set(ticker.value)" spellcheck="false" autocomplete="off"
-          [placeholder]="t('Enter a stock symbol', '請輸入標的')" [attr.aria-label]="t('Stock symbol', '搜尋標的')">
-        <button type="submit" [disabled]="pendingSearch() || !symbol().trim()">
-          {{ pendingSearch() ? t('Searching…', '搜尋中…') : t('Search', '搜尋') }}
+      <div class="settings-card">
+        <form class="search" (submit)="add($event)">
+          <input #ticker [value]="symbol()" (input)="symbol.set(ticker.value)" spellcheck="false" autocomplete="off"
+            [placeholder]="t('Enter a stock symbol', '請輸入標的')" [attr.aria-label]="t('Stock symbol', '搜尋標的')">
+          <button type="submit" [disabled]="pendingSearch() || !symbol().trim()">
+            {{ pendingSearch() ? t('Searching…', '搜尋中…') : t('Search', '搜尋') }}
+          </button>
+        </form>
+        <div class="cash-row">
+          <label>
+            <span>{{ t('Deposit / withdrawal', '投入／提取金額') }}</span>
+            <input #cashInput type="number" step="any" [value]="cash()" (input)="cash.set(cashInput.value)">
+          </label>
+          <label>
+            <span>{{ t('Currency', '計價幣種') }}</span>
+            <select #currency [value]="base()" (change)="selectCurrency(currency.value)">
+              <option value="TWD">{{ t('TWD', 'TWD 台幣') }}</option>
+              <option value="USD">{{ t('USD', 'USD 美元') }}</option>
+            </select>
+          </label>
+        </div>
+        <dl class="totals-row">
+          <div class="total-tile">
+            <dt>{{ t('Value before', '調整前組合市值') }}</dt>
+            <dd>{{ money(view().total) }}</dd>
+          </div>
+          <div class="total-tile">
+            <dt>{{ t('Value after', '調整後組合市值') }}</dt>
+            <dd>{{ money(view().adjusted) }}</dd>
+          </div>
+        </dl>
+        <button class="refresh-button" type="button" (click)="refresh()" [disabled]="refreshing() || !holdings().length">
+          {{ refreshing() ? t('Refreshing…', '更新中…') : t('Refresh prices and exchange rates', '更新股價與匯率') }}
         </button>
-      </form>
-      <div class="cash-row">
-        <label>
-          <span>{{ t('Deposit / withdrawal', '投入／提取金額') }}</span>
-          <input #cashInput type="number" step="any" [value]="cash()" (input)="cash.set(cashInput.value)">
-        </label>
-        <label>
-          <span>{{ t('Currency', '計價幣種') }}</span>
-          <select #currency [value]="base()" (change)="selectCurrency(currency.value)">
-            <option value="TWD">{{ t('TWD', 'TWD 台幣') }}</option>
-            <option value="USD">{{ t('USD', 'USD 美元') }}</option>
-          </select>
-        </label>
+        @if (notice(); as message) {
+          <p class="error" role="status">{{ message[language()] }}</p>
+        }
       </div>
-      <dl class="totals-row">
-        <div class="total-tile">
-          <dt>{{ t('Value before', '調整前組合市值') }}</dt>
-          <dd>{{ money(view().total) }}</dd>
-        </div>
-        <div class="total-tile">
-          <dt>{{ t('Value after', '調整後組合市值') }}</dt>
-          <dd>{{ money(view().adjusted) }}</dd>
-        </div>
-      </dl>
-      <button class="refresh-button" type="button" (click)="refresh()" [disabled]="refreshing() || !holdings().length">
-        {{ refreshing() ? t('Refreshing…', '更新中…') : t('Refresh prices and exchange rates', '更新股價與匯率') }}
-      </button>
-      @if (notice(); as message) {
-        <p class="error" role="status">{{ message[language()] }}</p>
-      }
+    }
+    @if (ownerId(); as id) {
+      <app-saved-portfolio [class.portfolio-card]="!managing" [accountId]="id" [lang]="language()" [draft]="draft()" [managing]="managing"
+          (loaded)="restore($event)" (home)="home.emit()" />
     }
   </section>
 

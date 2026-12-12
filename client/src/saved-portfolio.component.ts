@@ -1,5 +1,5 @@
 import {
-  afterNextRender, Component, computed, ElementRef, EventEmitter, HostListener, inject,
+  afterNextRender, Component, computed, ElementRef, EventEmitter, inject,
   Injector, Input, OnChanges, OnDestroy, Output, signal, SimpleChanges, ViewChild
 } from '@angular/core'
 import { accountRequest } from './account-api'
@@ -18,7 +18,7 @@ interface PortfolioSummary {
   count: number
 }
 
-type Prompt = {kind: 'name' | 'delete'} | {kind: 'switch'; id: number | null}
+type Prompt = {kind: 'name' | 'copy' | 'delete'} | {kind: 'switch'; id: number | null}
 type Message = 'saved' | 'deleted' | 'failed' | 'invalid' | 'name' | 'missing'
 
 function emptyDraft(): PortfolioDraft { return {rows: [], cashFlow: '0', baseCurrency: 'TWD'} }
@@ -52,8 +52,6 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
   @Output() loaded = new EventEmitter<PortfolioDraft>()
   @ViewChild('modal', {static: true}) private modal!: ElementRef<HTMLDialogElement>
   @ViewChild('heading') private heading?: ElementRef<HTMLElement>
-  @ViewChild('moreButton') private moreButton?: ElementRef<HTMLButtonElement>
-  private readonly host = inject(ElementRef<HTMLElement>)
   private readonly injector = inject(Injector)
   private readonly editing = signal(emptyDraft())
   private readonly baseline = signal(draftKey(emptyDraft()))
@@ -72,11 +70,15 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
   readonly current = computed(() => this.portfolios().find(item => item.id === this.activeId()))
   readonly newName = signal('')
   readonly dirty = computed(() => draftKey(this.editing()) !== this.baseline() || (!this.current() && !!this.newName()))
-  readonly moreOpen = signal(false)
+  readonly portfolioName = computed(() => this.current()?.name ?? this.newName())
   readonly prompt = signal<Prompt | null>(null)
   readonly nameInput = signal('')
   readonly busy = signal(false)
   readonly message = signal<Message | null>(null)
+  readonly success = computed(() => {
+    const status = this.message()
+    return status === 'saved' || status === 'deleted' ? status : null
+  })
   readonly listed = signal(false)
 
   ngOnChanges(changes: SimpleChanges) {
@@ -89,7 +91,6 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
       this.busy.set(false)
     }
     if (!changes['accountId'] && !changes['managing']) return
-    this.moreOpen.set(false)
     this.prompt.set(null)
     this.modal?.nativeElement.close()
     this.message.set(null)
@@ -169,25 +170,15 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
       this.listed.set(true)
     })
   }
-  @HostListener('document:click', ['$event'])
-  outside(event: Event) {
-    if (!this.host.nativeElement.contains(event.target as Node)) this.moreOpen.set(false)
-  }
-  @HostListener('keydown.escape')
-  closePanel() {
-    if (!this.moreOpen()) return
-    this.moreOpen.set(false)
-    this.moreButton?.nativeElement.focus()
-  }
-
   private upsert(summary: PortfolioSummary) {
     this.portfolios.update(items => [...items.filter(item => item.id !== summary.id), summary].sort((a, b) =>
       (b.savedAt ?? '').localeCompare(a.savedAt ?? '') || b.id - a.id))
   }
-  private async writeDraft(generation: number, copy: boolean) {
+  private async writeDraft(generation: number, copyName?: string) {
     const draft = this.editing()
-    const id = copy ? null : this.activeId()
-    const data = id === null ? {name: copy ? '' : this.newName()} : {id}
+    // Only updating an existing portfolio sends an id. Even an unnamed copy is a new record.
+    const id = this.activeId()
+    const data = copyName !== undefined || id === null ? {name: copyName ?? this.newName()} : {id}
     const {summary} = await accountRequest<{summary: PortfolioSummary}>('portfolio-save', {...data, portfolio: draft})
     if (this.generation !== generation) return
     this.upsert(summary)
@@ -196,13 +187,13 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
     this.baseline.set(draftKey(draft))
     this.message.set('saved')
   }
-  save(copy = false) {
-    this.moreOpen.set(false)
-    return this.run(generation => this.writeDraft(generation, copy))
+  save() {
+    if (this.busy()) return
+    if (this.current()) this.openPrompt({kind: 'copy'})
+    else void this.run(generation => this.writeDraft(generation))
   }
 
   requestSwitch(id: number | null) {
-    this.moreOpen.set(false)
     if (this.busy()) return
     if (id !== null && id === this.activeId()) {
       this.home.emit()
@@ -215,7 +206,7 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
     return this.run(async generation => {
       const fromList = this.managing
       const previous = draftKey(this.editing())
-      if (saveFirst) await this.writeDraft(generation, false)
+      if (saveFirst) await this.writeDraft(generation)
       if (generation !== this.generation) return
       let draft = emptyDraft()
       let selected: PortfolioSummary | null = null
@@ -247,9 +238,9 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
   }
 
   openPrompt(prompt: Prompt) {
-    this.moreOpen.set(false)
     this.message.set(null)
-    if (prompt.kind === 'name') this.nameInput.set(this.current()?.name ?? this.newName())
+    if (prompt.kind === 'name') this.nameInput.set(this.portfolioName())
+    if (prompt.kind === 'copy') this.nameInput.set('')
     this.prompt.set(prompt)
     afterNextRender(() => {
       if (this.prompt() && !this.modal.nativeElement.open) this.modal.nativeElement.showModal()
@@ -266,32 +257,37 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
     this.message.set(null)
     this.heading?.nativeElement.focus()
   }
-  rename(event: Event) {
+  submitName(event: Event) {
     event.preventDefault()
+    const kind = this.prompt()?.kind
+    if (this.busy() || (kind !== 'name' && kind !== 'copy')) return
     const name = this.nameInput().trim()
     if ([...name].length > 80) { this.message.set('name'); return }
     const id = this.activeId()
-    if (id === null) {
-      this.newName.set(name)
-      this.closePrompt()
-      this.heading?.nativeElement.focus()
-      return
-    }
     void this.run(async generation => {
-      const {summary} = await accountRequest<{summary: PortfolioSummary}>('portfolio-rename', {id, name})
+      if (kind === 'copy') {
+        await this.writeDraft(generation, name)
+      } else if (id === null) {
+        this.newName.set(name)
+      } else {
+        const {summary} = await accountRequest<{summary: PortfolioSummary}>('portfolio-rename', {id, name})
+        if (this.generation !== generation) return
+        this.upsert(summary)
+      }
       if (this.generation !== generation) return
-      this.upsert(summary)
       this.closePrompt()
       this.heading?.nativeElement.focus()
     })
   }
   remove() {
     const id = this.activeId()
-    if (id === null || this.prompt()?.kind !== 'delete') return
+    if (!this.portfolioName() || this.prompt()?.kind !== 'delete') return
     void this.run(async generation => {
-      await accountRequest('portfolio-delete', {id})
-      if (generation !== this.generation) return
-      this.portfolios.update(items => items.filter(item => item.id !== id))
+      if (id !== null) {
+        await accountRequest('portfolio-delete', {id})
+        if (generation !== this.generation) return
+        this.portfolios.update(items => items.filter(item => item.id !== id))
+      }
       this.changeDraft(null, emptyDraft())
       this.closePrompt()
       this.heading?.nativeElement.focus()
