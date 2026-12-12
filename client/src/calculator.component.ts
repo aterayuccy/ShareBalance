@@ -1,4 +1,4 @@
-import { Component, computed, Input, signal } from '@angular/core'
+import { Component, computed, EventEmitter, Input, Output, signal } from '@angular/core'
 import { canonicalSymbol, rateToBase, rebalance, type CalculationRow } from './rebalance.js'
 import { quoteBatch, type StockQuote } from './calculator-quotes'
 import { SavedPortfolioComponent, type PortfolioDraft } from './saved-portfolio.component'
@@ -29,6 +29,8 @@ interface DisplayRow {
   styleUrl: './calculator.component.css'
 })
 export class CalculatorComponent {
+  @Input() managing = false
+  @Output() home = new EventEmitter<void>()
   readonly language = signal<Lang>('en')
   readonly ownerId = signal<number | null>(null)
   readonly symbol = signal('')

@@ -1,4 +1,6 @@
 :host { display: block; }
+:host([hidden]) { display: none; }
+.portfolio-page { width: min(920px, calc(100% - 32px)); margin: clamp(24px, 4vw, 56px) auto; }
 .workspace-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);

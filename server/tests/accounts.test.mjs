@@ -131,6 +131,35 @@ async function startAccountServer(t, { version = 1, missing = false } = {}) {
   return { origin, sqlite, source }
 }
 
+test('combined sign-in only creates new usernames and checks existing passwords', async t => {
+  const { origin } = await startAccountServer(t)
+  const alice = browser(origin)
+  const other = browser(origin)
+  const [guest] = await Promise.all([alice('session'), other('session')])
+  const credentials = { username: 'Alice', password: 'thePassword1' }
+  await alice('sign-in', credentials, { csrf: 'wrong', status: 403 })
+  const weak = await alice('sign-in', { ...credentials, password: 'tooShort1' }, { status: 422 })
+  assert.equal(weak.error, 'password_invalid')
+  assert.equal((await alice('session')).accountId, null)
+
+  const [first, second] = await Promise.all([
+    alice('sign-in', credentials),
+    other('sign-in', { ...credentials, username: 'alice' }),
+  ])
+  assert.ok(Number.isSafeInteger(first.accountId))
+  assert.equal(first.accountId, second.accountId)
+  assert.equal(first.username, second.username)
+  assert.notEqual(first.csrf, guest.csrf)
+  assert.equal((await alice('session')).accountId, first.accountId)
+  await other('logout', {})
+  const wrong = await other('sign-in', { username: 'ALICE', password: 'anotherPass12' }, { status: 401 })
+  assert.equal(wrong.error, 'credentials_invalid')
+  assert.equal((await other('session')).accountId, null)
+  assert.equal((await other('sign-in', credentials)).accountId, first.accountId)
+  await other('logout', {})
+  assert.equal((await other('sign-in', { username: 'LEGACY', password: originalPassword })).accountId, 17)
+})
+
 test('account and portfolio ownership across real Java HTTP sessions', async t => {
   const { origin } = await startAccountServer(t)
   const alice = browser(origin)

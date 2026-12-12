@@ -97,14 +97,8 @@ public class AccountController {
             String hash = AccountPasswords.hash(text(body, "password"));
             return rotate(request, store.createAccount(name, hash));
         }
-        if ("login".equals(action)) {
-            attempts.limit("authenticate", request.getRemoteAddr(), 40);
-            var found = store.findUsername(username(body));
-            if (!AccountPasswords.matches(text(body, "password"), found == null ? null : found.passwordHash())
-                    || found == null) {
-                throw new ApiFailure(401, "credentials_invalid");
-            }
-            return rotate(request, found);
+        if ("login".equals(action) || "sign-in".equals(action)) {
+            return signIn(body, request, "sign-in".equals(action));
         }
         requireAccount(account);
         return switch (action) {
@@ -114,6 +108,28 @@ public class AccountController {
             case "rename", "password", "delete" -> manage(action, body, account, request);
             default -> throw new ApiFailure(400, "request_invalid");
         };
+    }
+
+    private AccountView signIn(JsonNode body, HttpServletRequest request, boolean registerIfNew) {
+        attempts.limit("authenticate", request.getRemoteAddr(), 40);
+        String name = username(body);
+        String password = text(body, "password");
+        var found = store.findUsername(name);
+        if (registerIfNew && found == null) {
+            attempts.limit("register", request.getRemoteAddr(), 15);
+            String hash = AccountPasswords.hash(password);
+            try {
+                return rotate(request, store.createAccount(name, hash));
+            } catch (ApiFailure failure) {
+                if (failure.status() != 409) throw failure;
+                // Another request claimed the name while we hashed. Verify the winner's password.
+                found = store.findUsername(name);
+            }
+        }
+        if (!AccountPasswords.matches(password, found == null ? null : found.passwordHash()) || found == null) {
+            throw new ApiFailure(401, "credentials_invalid");
+        }
+        return rotate(request, found);
     }
 
     private AccountView manage(String action, JsonNode body, SqliteStore.Account account,

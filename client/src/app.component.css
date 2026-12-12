@@ -1,7 +1,7 @@
 :host { display: block; min-height: 100vh; color: var(--text); background: var(--bg); }
 .topbar { position: relative; z-index: 2; border-bottom: 1px solid var(--border); background: var(--surface); }
 .topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; max-width: 1564px; min-height: 70px; margin-inline: auto; padding: 10px clamp(18px, 2vw, 32px); }
-.brand { display: flex; align-items: center; gap: 10px; margin: 0; font-size: clamp(1.1rem, 2vw, 1.4rem); line-height: 1.2; font-weight: 730; letter-spacing: -.035em; }
+.brand { color: var(--text); text-decoration: none; display: flex; align-items: center; gap: 10px; margin: 0; font-size: clamp(1.1rem, 2vw, 1.4rem); line-height: 1.2; font-weight: 730; letter-spacing: -.035em; }
 .brand-mark { display: inline-flex; align-items: flex-end; justify-content: center; gap: 3px; width: 32px; height: 32px; padding-block: 8px; color: var(--accent-text); background: var(--accent); border-radius: 10px; }
 .brand-mark i { width: 3px; border-radius: 2px; background: currentColor; }
 .brand-mark i:nth-child(1) { height: 9px; } .brand-mark i:nth-child(2) { height: 16px; } .brand-mark i:nth-child(3) { height: 12px; }
@@ -13,7 +13,7 @@
 .four-lines { display: grid; width: 18px; gap: 3px; } .four-lines i { display: block; height: 2px; border-radius: 2px; background: currentColor; }
 .settings-menu { position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + 8px); width: min(276px, calc(100vw - 36px)); padding: .5rem; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); }
 .menu-action, .menu-setting { display: flex; gap: .75rem; align-items: center; width: 100%; min-height: 44px; padding: 8px 10px; font-size: .92rem; }
-.menu-action { border: 0; color: var(--text); background: transparent; border-radius: 10px; text-align: start; cursor: pointer; }
+.menu-action { text-decoration: none; border: 0; color: var(--text); background: transparent; border-radius: 10px; text-align: start; cursor: pointer; }
 .menu-action:hover { background: var(--surface-alt); }
 .menu-setting { justify-content: space-between; } .menu-setting select { max-width: 64%; padding: 5px 8px; }
 .settings-menu select, .dialog-panel input { color: var(--text); border: 1px solid var(--border); border-radius: 9px; background: var(--surface-alt); font: inherit; }
@@ -25,9 +25,6 @@
 .dialog-title { margin: 0; font-size: 1.25rem; font-weight: 700; }
 .account-heading { display: flex; gap: .75rem; align-items: center; min-width: 0; overflow-wrap: anywhere; }
 .close { flex: none; width: 36px; height: 36px; border: none; border-radius: 50%; color: var(--muted); background: var(--surface-alt); font-size: 1.4rem; line-height: 1; cursor: pointer; }
-.auth-switch { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; gap: 4px; border-radius: 12px; background: var(--surface-alt); }
-.auth-switch button { padding: 8px; border: 1px solid transparent; border-radius: 9px; color: var(--muted); background: transparent; font: inherit; cursor: pointer; }
-.auth-switch button.active { color: var(--text); background: var(--surface); border-color: var(--border); font-weight: 650; }
 .dialog-panel form, .account-actions { display: grid; gap: 14px; }
 .dialog-panel label { display: grid; gap: 6px; font-size: .9rem; font-weight: 600; }
 .dialog-panel input { width: 100%; min-height: 44px; padding: 8px 12px; font-weight: 400; }
@@ -42,3 +39,10 @@
 .dialog-panel button:disabled, .settings-menu button:disabled { cursor: wait; opacity: .65; }
 .form-actions { display: flex; gap: .5rem; justify-content: flex-end; }
 .form-title { margin: 0; font-size: 1rem; }
+.form-actions.sign-in { justify-content: center; }
+.sign-in .submit { min-width: 50%; }
+footer { text-align: center; padding: 0 16px 28px; }
+.guide-link { display: inline-block; padding: 8px; color: var(--accent); font-size: .92rem; font-weight: 600; text-underline-offset: 4px; }
+.portfolio-access { text-align: center; padding: 48px 18px; }
+.portfolio-access h1 { font-size: 1.5rem; }
+.portfolio-access p { color: var(--muted); }
