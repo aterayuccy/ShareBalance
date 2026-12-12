@@ -18,7 +18,7 @@ interface PortfolioSummary {
   count: number
 }
 
-type Prompt = {kind: 'name' | 'copy' | 'delete'} | {kind: 'switch'; id: number | null}
+type Prompt = {kind: 'name' | 'delete'} | {kind: 'switch'; id: number | null}
 type Message = 'saved' | 'deleted' | 'failed' | 'invalid' | 'name' | 'missing'
 
 function emptyDraft(): PortfolioDraft { return {rows: [], cashFlow: '0', baseCurrency: 'TWD'} }
@@ -174,11 +174,10 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
     this.portfolios.update(items => [...items.filter(item => item.id !== summary.id), summary].sort((a, b) =>
       (b.savedAt ?? '').localeCompare(a.savedAt ?? '') || b.id - a.id))
   }
-  private async writeDraft(generation: number, copyName?: string) {
+  private async writeDraft(generation: number) {
     const draft = this.editing()
-    // Only updating an existing portfolio sends an id. Even an unnamed copy is a new record.
     const id = this.activeId()
-    const data = copyName !== undefined || id === null ? {name: copyName ?? this.newName()} : {id}
+    const data = id === null ? {name: this.newName()} : {id}
     const {summary} = await accountRequest<{summary: PortfolioSummary}>('portfolio-save', {...data, portfolio: draft})
     if (this.generation !== generation) return
     this.upsert(summary)
@@ -188,9 +187,7 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
     this.message.set('saved')
   }
   save() {
-    if (this.busy()) return
-    if (this.current()) this.openPrompt({kind: 'copy'})
-    else void this.run(generation => this.writeDraft(generation))
+    return this.run(generation => this.writeDraft(generation))
   }
 
   requestSwitch(id: number | null) {
@@ -240,7 +237,6 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
   openPrompt(prompt: Prompt) {
     this.message.set(null)
     if (prompt.kind === 'name') this.nameInput.set(this.portfolioName())
-    if (prompt.kind === 'copy') this.nameInput.set('')
     this.prompt.set(prompt)
     afterNextRender(() => {
       if (this.prompt() && !this.modal.nativeElement.open) this.modal.nativeElement.showModal()
@@ -259,35 +255,31 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
   }
   submitName(event: Event) {
     event.preventDefault()
-    const kind = this.prompt()?.kind
-    if (this.busy() || (kind !== 'name' && kind !== 'copy')) return
+    if (this.busy() || this.prompt()?.kind !== 'name') return
     const name = this.nameInput().trim()
     if ([...name].length > 80) { this.message.set('name'); return }
     const id = this.activeId()
+    if (id === null) {
+      this.newName.set(name)
+      this.closePrompt()
+      this.heading?.nativeElement.focus()
+      return
+    }
     void this.run(async generation => {
-      if (kind === 'copy') {
-        await this.writeDraft(generation, name)
-      } else if (id === null) {
-        this.newName.set(name)
-      } else {
-        const {summary} = await accountRequest<{summary: PortfolioSummary}>('portfolio-rename', {id, name})
-        if (this.generation !== generation) return
-        this.upsert(summary)
-      }
+      const {summary} = await accountRequest<{summary: PortfolioSummary}>('portfolio-rename', {id, name})
       if (this.generation !== generation) return
+      this.upsert(summary)
       this.closePrompt()
       this.heading?.nativeElement.focus()
     })
   }
   remove() {
     const id = this.activeId()
-    if (!this.portfolioName() || this.prompt()?.kind !== 'delete') return
+    if (id === null || !this.portfolioName() || this.prompt()?.kind !== 'delete') return
     void this.run(async generation => {
-      if (id !== null) {
-        await accountRequest('portfolio-delete', {id})
-        if (generation !== this.generation) return
-        this.portfolios.update(items => items.filter(item => item.id !== id))
-      }
+      await accountRequest('portfolio-delete', {id})
+      if (generation !== this.generation) return
+      this.portfolios.update(items => items.filter(item => item.id !== id))
       this.changeDraft(null, emptyDraft())
       this.closePrompt()
       this.heading?.nativeElement.focus()

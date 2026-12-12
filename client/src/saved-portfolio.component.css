@@ -3,9 +3,18 @@
 .title, .dialog-actions { display: flex; align-items: center; gap: 8px; }
 .title { justify-content: space-between; flex-wrap: wrap; }
 .title h2 { min-width: 0; overflow-wrap: anywhere; }
-.actions { display: grid; grid-template-columns: 1.25fr 1.1fr .7fr 1fr; gap: 7px; }
-.actions button { min-height: 42px; padding: .45rem .2rem; font-size: .9rem; }
-.actions .new { font-size: 1.2rem; line-height: 1; }
+.actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.actions button { display: grid; place-items: center; min-height: 42px; padding: .5rem; }
+.actions svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.actions button:not(.primary):hover:enabled { background: var(--surface-alt); }
 .actions .danger:enabled:hover { border-color: var(--danger); }
 .actions .danger:disabled { color: var(--muted); }
 h2 { margin: 0; font-size: .98rem; font-weight: 650; }
