@@ -45,19 +45,31 @@
       }
     </div>
     <div class="actions">
-      <button type="button" [disabled]="busy()" (click)="openPrompt({kind: 'name'})"
-          [title]="portfolioName() ? t('Rename portfolio', '重新命名') : t('Name portfolio', '寫入組合名稱')">
-        {{ portfolioName() ? t('Rename', '重新命名') : t('Name', '寫') }}
+      @let nameAction = current() ? t('Rename portfolio', '重新命名') : t('Name portfolio', '命名組合');
+      <button type="button" [title]="nameAction" [attr.aria-label]="nameAction"
+          [disabled]="busy()" (click)="openPrompt({kind: 'name'})">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 16.5 16.5 4a2.47 2.47 0 0 1 3.5 3.5L7.5 20 3 21zM14.5 6l3.5 3.5"/>
+        </svg>
       </button>
-      <button type="button" class="primary" (click)="save()" [disabled]="busy()">
-        {{ current() ? t('Save as', '另存') : t('Save', '存') }}
+      <button type="button" class="primary" [attr.aria-label]="t('Save portfolio', '儲存組合')"
+          [title]="current() ? t('Save changes to this portfolio', '儲存並更新原組合') : t('Save portfolio', '儲存組合')"
+          [disabled]="busy()" (click)="save()">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v6h9V3M7 21v-8h10v8"/>
+        </svg>
       </button>
-      <button type="button" class="new" [title]="t('New portfolio', '新增組合')" [attr.aria-label]="t('New portfolio', '新增組合')"
-          [disabled]="busy()" (click)="requestSwitch(null)">＋</button>
-      <button type="button" class="danger" [disabled]="busy() || !portfolioName()" (click)="openPrompt({kind: 'delete'})"
-          [title]="portfolioName() ? t('Delete portfolio', '刪除組合') : t('Name the portfolio before deleting it', '命名後即可刪除')">
-        {{ t('Delete', '刪除') }}
-      </button>
+      @if (current()) {
+        <button type="button" [title]="t('New portfolio', '新增組合')" [attr.aria-label]="t('New portfolio', '新增組合')"
+            [disabled]="busy()" (click)="requestSwitch(null)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
+        </button>
+        <button type="button" class="danger" [attr.aria-label]="t('Delete portfolio', '刪除組合')"
+            [title]="portfolioName() ? t('Delete portfolio', '刪除組合') : t('Name the portfolio before deleting it', '命名後即可刪除')"
+            [disabled]="busy() || !portfolioName()" (click)="openPrompt({kind: 'delete'})">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5.5 5.5 13 13m0-13-13 13"/></svg>
+        </button>
+      }
     </div>
     @if (!prompt() && !success() && message(); as status) {
       <p class="notice" role="alert">{{ messageText(status) }}</p>
@@ -68,22 +80,20 @@
 <dialog #modal aria-labelledby="portfolio-dialog-title" (cancel)="cancelPrompt($event)">
   @if (prompt(); as action) {
     @switch (action.kind) {
-      @case ('name')
-      @case ('copy') {
+      @case ('name') {
         <form (submit)="submitName($event)">
           <h2 id="portfolio-dialog-title">
-            {{ action.kind === 'copy' ? t('Save as', '另存組合') : portfolioName() ? t('Rename portfolio', '重新命名') : t('Portfolio name', '組合名稱') }}
+            {{ current() ? t('Rename portfolio', '重新命名') : t('Portfolio name', '組合名稱') }}
           </h2>
           <label for="portfolio-name">{{ t('Name (optional)', '名稱（選填）') }}</label>
           <input id="portfolio-name" autofocus #name type="text" autocomplete="off" [value]="nameInput()"
               (input)="nameInput.set(name.value)" aria-describedby="portfolio-name-hint">
           <p id="portfolio-name-hint">
-            @if (action.kind === 'copy') { {{ t('The original portfolio will stay unchanged.', '原組合會保留。') }} }
             {{ t('Leave blank to use the save date and time.', '留白即可用儲存日期與時間辨識。') }}
           </p>
           <div class="dialog-actions">
             <button type="button" (click)="cancelPrompt()" [disabled]="busy()">{{ t('Cancel', '取消') }}</button>
-            <button type="submit" class="primary" [disabled]="busy()">{{ action.kind === 'copy' ? t('Save as', '另存') : t('Done', '完成') }}</button>
+            <button type="submit" class="primary" [disabled]="busy()">{{ t('Done', '完成') }}</button>
           </div>
         </form>
       }

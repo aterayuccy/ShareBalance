@@ -266,9 +266,18 @@ test('unnamed and named portfolios stay independent across sessions and owners',
   const edited = { ...dollars, rows: [{ symbol: 'VOO', quantity: '2', weight: '' }] }
   const { summary: renamed } = await alice('portfolio-rename', { id: second.id, name: '第二組' })
   assert.equal(renamed.name, '第二組')
-  const { summary: updated } = await alice('portfolio-save', { id: second.id, portfolio: edited })
-  assert.equal(updated.name, '第二組')
-  assert.deepEqual(updated.symbols, ['VOO'])
+  for (const portfolio of [{ ...edited, cashFlow: '250' }, edited]) {
+    const { summary: updated } = await alice('portfolio-save', { id: second.id, portfolio })
+    assert.equal(updated.id, second.id)
+    assert.equal(updated.name, renamed.name)
+    assert.deepEqual(updated.symbols, ['VOO'])
+    assert.deepEqual(await alice('portfolio-get', undefined, { id: second.id }), { summary: updated, portfolio })
+    const { portfolios } = await alice('portfolios')
+    assert.deepEqual(portfolios.map(p => p.id).sort(), [first.id, second.id, third.id].sort())
+  }
+  assert.deepEqual(await alice('portfolio-get', undefined, { id: first.id }), { summary: first, portfolio: mixedDraft })
+  assert.deepEqual(await alice('portfolio-get', undefined, { id: third.id }), { summary: third, portfolio: mixedDraft })
+
   const { summary: copy } = await alice('portfolio-save', { portfolio: edited })
   assert.notEqual(copy.id, second.id)
   assert.equal((await alice('portfolio-rename', { id: second.id, name: '' })).summary.name, '')
