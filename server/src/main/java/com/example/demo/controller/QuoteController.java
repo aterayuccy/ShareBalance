@@ -18,7 +18,7 @@ public class QuoteController {
         this.quotes = quotes;
     }
 
-    @GetMapping({"/api/quote", "/api/quote.php"})
+    @GetMapping("/api/quote")
     public ResponseEntity<?> quote(@RequestParam(defaultValue = "") String symbol) {
         String ticker = symbol.trim().toUpperCase(Locale.ROOT);
         if (!ticker.matches("[A-Z0-9^=._-]{1,20}")) {
