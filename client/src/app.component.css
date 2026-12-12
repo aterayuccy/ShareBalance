@@ -41,8 +41,7 @@
 .form-title { margin: 0; font-size: 1rem; }
 .form-actions.sign-in { justify-content: center; }
 .sign-in .submit { min-width: 50%; }
-footer { text-align: center; padding: 0 16px 28px; }
+footer { text-align: center; padding: 32px 16px 28px; }
 .guide-link { display: inline-block; padding: 8px; color: var(--accent); font-size: .92rem; font-weight: 600; text-underline-offset: 4px; }
 .portfolio-access { text-align: center; padding: 48px 18px; }
-.portfolio-access h1 { font-size: 1.5rem; }
 .portfolio-access p { color: var(--muted); }
