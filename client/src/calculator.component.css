@@ -9,7 +9,7 @@
   width: min(1500px, 94%);
   margin: clamp(20px, 3vw, 44px) auto;
 }
-.settings-card, .table-card {
+.settings-card, .portfolio-card, .table-card {
   min-width: 0;
   padding: clamp(14px, 1.6vw, 24px);
   background: var(--surface);
@@ -17,6 +17,7 @@
   border-radius: 20px;
   box-shadow: var(--shadow);
 }
+.settings-column { display: grid; gap: clamp(14px, 1.65vw, 26px); min-width: 0; }
 .settings-card { display: grid; gap: 16px; }
 input, select, button {
   min-width: 0;
@@ -71,5 +72,5 @@ td input { width: clamp(60px, 6vw, 86px); min-height: 36px; padding: .4rem; }
 }
 @media (max-width: 480px) {
   .workspace-layout { width: calc(100% - 24px); margin: 16px auto; }
-  .settings-card, .table-card { padding: 12px; border-radius: 15px; }
+  .settings-card, .portfolio-card, .table-card { padding: 12px; border-radius: 15px; }
 }

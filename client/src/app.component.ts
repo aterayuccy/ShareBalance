@@ -95,7 +95,6 @@ export class AppComponent implements OnInit {
     document.documentElement.lang = this.lang === 'en' ? 'en' : 'zh-Hant';
     document.documentElement.dataset['theme'] = this.theme;
     // Guest calculation is usable even if the session endpoint is temporarily unavailable.
-    this.updateTitle();
     void getSession().catch(() => {}).finally(() => {
       this.checkingSession = false;
       this.cd.markForCheck();
@@ -105,10 +104,6 @@ export class AppComponent implements OnInit {
   private readPage(): Page {
     const path = window.location.pathname.replace(/\/$/, '');
     return path === '/guide' || path === '/portfolio' ? path : '/';
-  }
-  private updateTitle() {
-    const pageTitle = this.page === '/guide' ? this.t.guide : this.t.portfolios;
-    document.title = this.page === '/' ? this.t.brand : pageTitle + ' · ' + this.t.brand;
   }
   navigate(page: Page, event?: MouseEvent) {
     if (event && (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.button !== 0)) return;
@@ -121,7 +116,6 @@ export class AppComponent implements OnInit {
     this.page = this.readPage();
     this.menuOpen = false;
     if (this.dialogOpen) this.closeDialog();
-    this.updateTitle();
     window.scrollTo(0, 0);
   }
 
@@ -142,7 +136,6 @@ export class AppComponent implements OnInit {
     this.lang = value === 'zh' ? 'zh' : 'en';
     document.documentElement.lang = this.lang === 'en' ? 'en' : 'zh-Hant';
     savePreference('language', this.lang);
-    this.updateTitle();
   }
   changeTheme(value: string) {
     this.theme = value === 'dark' ? 'dark' : 'light';

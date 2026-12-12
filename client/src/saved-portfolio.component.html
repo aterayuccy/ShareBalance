@@ -36,32 +36,31 @@
   </section>
 } @else {
   <section class="editor" [attr.aria-label]="t('Current portfolio', '目前組合')">
-    <div class="toolbar">
-      <div class="title">
-        <h2 #heading tabindex="-1">{{ currentLabel() }}</h2>
-        @if (dirty()) { <span class="unsaved">{{ t('Unsaved changes', '尚未儲存') }}</span> }
-      </div>
-      <button type="button" class="icon" [title]="t('Rename portfolio', '編輯組合名稱')"
-          [attr.aria-label]="t('Rename portfolio', '編輯組合名稱')" (click)="openPrompt({kind: 'name'})" [disabled]="busy()">✎</button>
-      <button class="icon" type="button" [title]="t('New portfolio', '新增組合')" [attr.aria-label]="t('New portfolio', '新增組合')"
-          [disabled]="busy()" (click)="requestSwitch(null)">＋</button>
+    <div class="title">
+      <h2 #heading tabindex="-1">{{ currentLabel() }}</h2>
+      @if (dirty()) {
+        <span class="unsaved">{{ t('Unsaved changes', '尚未儲存') }}</span>
+      } @else if (success(); as status) {
+        <span class="success" role="status">{{ messageText(status) }}</span>
+      }
     </div>
     <div class="actions">
-      <button type="button" class="primary" (click)="save()" [disabled]="busy() || (!!current() && !dirty())">
-        {{ t('Save portfolio', '儲存組合') }}
+      <button type="button" [disabled]="busy()" (click)="openPrompt({kind: 'name'})"
+          [title]="portfolioName() ? t('Rename portfolio', '重新命名') : t('Name portfolio', '寫入組合名稱')">
+        {{ portfolioName() ? t('Rename', '重新命名') : t('Name', '寫') }}
       </button>
-      <button #moreButton type="button" class="icon" [title]="t('More actions', '更多操作')" [attr.aria-label]="t('More actions', '更多操作')"
-          [attr.aria-expanded]="moreOpen()" aria-controls="portfolio-actions" (click)="moreOpen.set(!moreOpen())" [disabled]="busy() || !current()">⋯</button>
+      <button type="button" class="primary" (click)="save()" [disabled]="busy()">
+        {{ current() ? t('Save as', '另存') : t('Save', '存') }}
+      </button>
+      <button type="button" class="new" [title]="t('New portfolio', '新增組合')" [attr.aria-label]="t('New portfolio', '新增組合')"
+          [disabled]="busy()" (click)="requestSwitch(null)">＋</button>
+      <button type="button" class="danger" [disabled]="busy() || !portfolioName()" (click)="openPrompt({kind: 'delete'})"
+          [title]="portfolioName() ? t('Delete portfolio', '刪除組合') : t('Name the portfolio before deleting it', '命名後即可刪除')">
+        {{ t('Delete', '刪除') }}
+      </button>
     </div>
-    @if (moreOpen()) {
-      <div id="portfolio-actions" class="more">
-        <button type="button" (click)="save(true)">{{ t('Save a copy', '另存副本') }}</button>
-        <button type="button" (click)="openPrompt({kind: 'name'})">{{ t('Rename', '重新命名') }}</button>
-        <button type="button" class="danger" (click)="openPrompt({kind: 'delete'})">{{ t('Delete', '刪除') }}</button>
-      </div>
-    }
-    @if (!prompt() && message(); as status) {
-      <p class="notice" role="status">{{ messageText(status) }}</p>
+    @if (!prompt() && !success() && message(); as status) {
+      <p class="notice" role="alert">{{ messageText(status) }}</p>
     }
   </section>
 }
@@ -69,16 +68,22 @@
 <dialog #modal aria-labelledby="portfolio-dialog-title" (cancel)="cancelPrompt($event)">
   @if (prompt(); as action) {
     @switch (action.kind) {
-      @case ('name') {
-        <form (submit)="rename($event)">
-          <h2 id="portfolio-dialog-title">{{ t('Portfolio name', '組合名稱') }}</h2>
+      @case ('name')
+      @case ('copy') {
+        <form (submit)="submitName($event)">
+          <h2 id="portfolio-dialog-title">
+            {{ action.kind === 'copy' ? t('Save as', '另存組合') : portfolioName() ? t('Rename portfolio', '重新命名') : t('Portfolio name', '組合名稱') }}
+          </h2>
           <label for="portfolio-name">{{ t('Name (optional)', '名稱（選填）') }}</label>
           <input id="portfolio-name" autofocus #name type="text" autocomplete="off" [value]="nameInput()"
               (input)="nameInput.set(name.value)" aria-describedby="portfolio-name-hint">
-          <p id="portfolio-name-hint">{{ t('Leave blank to use the save date and time.', '留白即可用儲存日期與時間辨識。') }}</p>
+          <p id="portfolio-name-hint">
+            @if (action.kind === 'copy') { {{ t('The original portfolio will stay unchanged.', '原組合會保留。') }} }
+            {{ t('Leave blank to use the save date and time.', '留白即可用儲存日期與時間辨識。') }}
+          </p>
           <div class="dialog-actions">
             <button type="button" (click)="cancelPrompt()" [disabled]="busy()">{{ t('Cancel', '取消') }}</button>
-            <button type="submit" class="primary" [disabled]="busy()">{{ t('Done', '完成') }}</button>
+            <button type="submit" class="primary" [disabled]="busy()">{{ action.kind === 'copy' ? t('Save as', '另存') : t('Done', '完成') }}</button>
           </div>
         </form>
       }
@@ -88,7 +93,7 @@
         <div class="dialog-actions">
           <button type="button" autofocus (click)="cancelPrompt()" [disabled]="busy()">{{ t('Cancel', '取消') }}</button>
           <button type="button" (click)="switchTo(action.id, false)" [disabled]="busy()">{{ t('Discard', '捨棄變更') }}</button>
-          <button type="button" class="primary" (click)="switchTo(action.id, true)" [disabled]="busy()">{{ t('Save and continue', '儲存並繼續') }}</button>
+          <button type="button" class="primary" (click)="switchTo(action.id, true)" [disabled]="busy()">{{ current() ? t('Update original and continue', '更新原組合並繼續') : t('Save and continue', '儲存並繼續') }}</button>
         </div>
       }
       @case ('delete') {

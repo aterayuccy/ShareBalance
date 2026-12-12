@@ -49,14 +49,16 @@
       <button class="submit" type="button" (click)="openAccount()">{{ t.login }}</button>
     }
   </main>
-} @else if (page === '/') {
+}
+
+@if (page !== '/guide') {
   <footer><a class="guide-link" href="/guide" (click)="navigate('/guide', $event)">{{ t.guide }}</a></footer>
 }
 
 <dialog #dialog class="account-dialog" [attr.aria-label]="username ? t.manage : t.login" (cancel)="cancelDialog($event)" (close)="onDialogClosed()">
   @if (dialogOpen) {
     <div class="dialog-panel">
-      <header class="dialog-header">
+      <header class="dialog-header" [class.sign-in]="!username">
         @if (username) {
           <div class="account-heading"><span class="avatar" aria-hidden="true">{{ initial }}</span><h2 class="dialog-title">{{ username }}</h2></div>
         } @else { <h2 class="dialog-title">{{ t.login }}</h2> }
