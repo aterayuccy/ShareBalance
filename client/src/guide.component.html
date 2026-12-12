@@ -1,0 +1,57 @@
+<main aria-labelledby="guide-title">
+  <header>
+    <h1 id="guide-title">{{ t('User guide', '使用說明') }}</h1>
+    <a href="/" (click)="returnHome($event)">
+      <span aria-hidden="true">←</span>{{ t('Back to calculator', '回到試算頁') }}
+    </a>
+  </header>
+
+  <article>
+    <section>
+      <h2>{{ t('Rebalance your portfolio', '試算股數調整') }}</h2>
+      <p>{{ t('You can use the calculator as a guest. Sign in to save your portfolios.', '免登入即可試算。若要儲存組合，請先登入。') }}</p>
+      <dl>
+        <div>
+          <dt>{{ t('Add your holdings', '加入持股') }}</dt>
+          <dd>{{ t('Search for one stock or ETF at a time. You can combine symbols from different markets, such as 2330, AAPL and VOO. Enter the shares you own for each symbol, or 0 for a new position.', '逐一搜尋股票或 ETF 代號，例如 2330、AAPL、VOO。不同市場的標的可以放在同一組合。填入各檔現有股數，尚未持有的標的填 0。') }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('Set the currency and cash flow', '選擇幣種與金額') }}</dt>
+          <dd>
+            {{ t('Choose TWD or USD for the portfolio value and cash amount. Enter a positive amount to deposit funds, a negative amount to withdraw, or 0 to rebalance existing holdings.', '選擇台幣（TWD）或美元（USD）作為市值與現金的計價幣種。投入填正數，提取填負數，只調整現有持股則填 0。') }}
+            <p class="example">{{ t('For example, to withdraw US$500, select USD and enter −500.', '例如要提取 500 美元，選擇 USD 並輸入 −500。') }}</p>
+          </dd>
+        </div>
+        <div>
+          <dt>{{ t('Set desired weights', '設定期望比例') }}</dt>
+          <dd>{{ t('Enter the percentage you want each holding to represent after rebalancing. The total must be 100%. For a 60/40 split, enter 60 for one holding and 40 for the other.', '填入調整後各檔期望占比，合計須為 100%。例如兩檔標的要按六四比分配，分別填入 60 和 40。') }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('Read the trade column', '查看調整股數') }}</dt>
+          <dd>
+            {{ t('The Trade column shows how many shares to buy or sell, rounded to at most two decimal places. Estimates exclude trading fees and taxes.', '「調整股數」會自動顯示各檔需增加或減少的股數，最多顯示至小數點後兩位。試算未計入手續費與交易稅。') }}
+            <p>{{ t('Select “Refresh prices and exchange rates” to recalculate with updated quotes.', '按「更新股價與匯率」即可用最新取得的報價重新試算。') }}</p>
+          </dd>
+        </div>
+      </dl>
+    </section>
+
+    <section>
+      <h2>{{ t('Save and manage portfolios', '儲存與管理組合') }}</h2>
+      <dl>
+        <div>
+          <dt>{{ t('Sign in', '登入') }}</dt>
+          <dd>{{ t('Open the top-right menu and sign in with your username and password. A new username creates an account automatically. Use at least 12 characters, with both letters and digits and no other characters.', '從右上角選單登入，輸入使用者名稱及密碼。新名稱會自動註冊並登入，已有帳號請輸入原密碼。密碼至少 12 碼，限英文字母與數字，兩者都要有。') }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('Save changes or a copy', '儲存變更或另存副本') }}</dt>
+          <dd>{{ t('Select “Save portfolio” to save your work. When editing a saved portfolio, this updates it. Choose “Save a copy” to keep both versions. Leave the name blank to identify a portfolio by its save date and time.', '按「儲存組合」即可儲存。編輯已儲存的組合時，這會更新原組合。想保留兩個版本，請選「另存副本」。名稱可留白，系統會以儲存日期與時間辨識。') }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('Open a saved portfolio', '開啟已儲存的組合') }}</dt>
+          <dd>{{ t('Select your avatar in the top-right corner, then “Portfolio management”. Choose a portfolio to open its holdings in the calculator.', '點選右上角頭像，再選「投資組合管理」查看全部組合。點選其中一個組合，即可回到首頁查看與編輯持股。') }}</dd>
+        </div>
+      </dl>
+    </section>
+  </article>
+</main>

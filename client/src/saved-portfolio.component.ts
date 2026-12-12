@@ -47,10 +47,12 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
   @Input({required: true}) accountId!: number
   @Input({required: true}) lang!: 'en' | 'zh'
   @Input({required: true}) set draft(value: PortfolioDraft) { this.editing.set(value) }
+  @Input() managing = false
+  @Output() home = new EventEmitter<void>()
   @Output() loaded = new EventEmitter<PortfolioDraft>()
   @ViewChild('modal', {static: true}) private modal!: ElementRef<HTMLDialogElement>
-  @ViewChild('picker', {static: true}) private picker!: ElementRef<HTMLButtonElement>
-  @ViewChild('moreButton', {static: true}) private moreButton!: ElementRef<HTMLButtonElement>
+  @ViewChild('heading') private heading?: ElementRef<HTMLElement>
+  @ViewChild('moreButton') private moreButton?: ElementRef<HTMLButtonElement>
   private readonly host = inject(ElementRef<HTMLElement>)
   private readonly injector = inject(Injector)
   private readonly editing = signal(emptyDraft())
@@ -70,7 +72,7 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
   readonly current = computed(() => this.portfolios().find(item => item.id === this.activeId()))
   readonly newName = signal('')
   readonly dirty = computed(() => draftKey(this.editing()) !== this.baseline() || (!this.current() && !!this.newName()))
-  readonly panel = signal<'list' | 'more' | null>(null)
+  readonly moreOpen = signal(false)
   readonly prompt = signal<Prompt | null>(null)
   readonly nameInput = signal('')
   readonly busy = signal(false)
@@ -78,25 +80,32 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
   readonly listed = signal(false)
 
   ngOnChanges(changes: SimpleChanges) {
-    if (!changes['accountId']) return
-    this.generation++
-    this.activeId.set(null)
-    this.baseline.set(draftKey(emptyDraft()))
-    this.newName.set('')
-    this.portfolios.set([])
-    this.listed.set(false)
-    this.panel.set(null)
+    if (changes['accountId']) {
+      this.generation++
+      this.activeId.set(null)
+      this.baseline.set(draftKey(emptyDraft()))
+      this.newName.set('')
+      this.portfolios.set([])
+      this.busy.set(false)
+    }
+    if (!changes['accountId'] && !changes['managing']) return
+    this.moreOpen.set(false)
     this.prompt.set(null)
     this.modal?.nativeElement.close()
-    this.busy.set(false)
-    void this.fetchList()
+    this.message.set(null)
+    if (this.managing) {
+      this.listed.set(false)
+      void this.fetchList()
+    }
   }
   ngOnDestroy() { this.generation++ }
 
   t(en: string, zh: string) { return this.lang === 'zh' ? zh : en }
+  savedTime(item: PortfolioSummary) {
+    return item.savedAt ? dates[this.lang].format(new Date(item.savedAt)) : this.t('Original portfolio', '原有組合')
+  }
   label(summary: PortfolioSummary) {
-    const title = summary.name || (summary.savedAt
-      ? dates[this.lang].format(new Date(summary.savedAt)) : this.t('Original portfolio', '原有組合'))
+    const title = summary.name || this.savedTime(summary)
     return (this.labelCounts().get(labelKey(summary)) ?? 0) > 1 ? title + ' · #' + summary.id : title
   }
   currentLabel() {
@@ -116,7 +125,7 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
       case 'deleted': return this.t('Portfolio deleted.', '已刪除組合。')
       case 'invalid': return this.t('Check the shares, weights and cash amount.', '請確認股數、期望比例與金額。')
       case 'name': return this.t('Use a single line of up to 80 characters.', '請輸入單行名稱，最多 80 個字。')
-      case 'missing': return this.t('This portfolio no longer exists. Reopen the list to refresh it.', '這個組合已被刪除，請重新展開清單。')
+      case 'missing': return this.t('This portfolio no longer exists. Refresh the list and try again.', '這個組合已被刪除，請重新整理清單。')
       case 'failed': return this.t('Could not access your portfolios. Please try again.', '無法存取組合，請稍後再試。')
     }
   }
@@ -136,9 +145,18 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
         case 'portfolio_not_found': this.message.set('missing'); break
         default: this.message.set('failed')
       }
-    } finally { if (this.generation === generation) this.busy.set(false) }
+    } finally {
+      if (this.generation === generation) {
+        this.busy.set(false)
+        if (this.refreshPending) void this.fetchList()
+      }
+    }
   }
-  private fetchList() {
+  private refreshPending = false
+  fetchList() {
+    this.refreshPending = this.busy() && this.managing
+    if (this.refreshPending || !this.managing) return
+
     return this.run(async generation => {
       const {portfolios} = await accountRequest<{portfolios: PortfolioSummary[]}>('portfolios')
       if (this.generation !== generation) return
@@ -151,21 +169,15 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
       this.listed.set(true)
     })
   }
-  togglePanel(next: 'list' | 'more') {
-    this.panel.set(this.panel() === next ? null : next)
-    if (this.panel() === 'list') void this.fetchList()
-  }
   @HostListener('document:click', ['$event'])
   outside(event: Event) {
-    if (!this.host.nativeElement.contains(event.target as Node)) this.panel.set(null)
+    if (!this.host.nativeElement.contains(event.target as Node)) this.moreOpen.set(false)
   }
   @HostListener('keydown.escape')
   closePanel() {
-    const panel = this.panel()
-    if (!panel) return
-    this.panel.set(null)
-    const trigger = panel === 'list' ? this.picker : this.moreButton
-    trigger.nativeElement.focus()
+    if (!this.moreOpen()) return
+    this.moreOpen.set(false)
+    this.moreButton?.nativeElement.focus()
   }
 
   private upsert(summary: PortfolioSummary) {
@@ -185,18 +197,23 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
     this.message.set('saved')
   }
   save(copy = false) {
-    this.panel.set(null)
+    this.moreOpen.set(false)
     return this.run(generation => this.writeDraft(generation, copy))
   }
 
   requestSwitch(id: number | null) {
-    this.panel.set(null)
-    if (id !== null && id === this.activeId()) return
+    this.moreOpen.set(false)
+    if (this.busy()) return
+    if (id !== null && id === this.activeId()) {
+      this.home.emit()
+      return
+    }
     if (this.dirty()) this.openPrompt({kind: 'switch', id})
     else void this.switchTo(id, false)
   }
   switchTo(id: number | null, saveFirst: boolean) {
     return this.run(async generation => {
+      const fromList = this.managing
       const previous = draftKey(this.editing())
       if (saveFirst) await this.writeDraft(generation, false)
       if (generation !== this.generation) return
@@ -208,6 +225,7 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
         draft = result.portfolio
         selected = result.summary
       }
+      if (fromList !== this.managing) return
       // An edit made while the server was loading a selection still needs the user's decision.
       if (previous !== draftKey(this.editing())) {
         this.openPrompt({kind: 'switch', id})
@@ -216,7 +234,8 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
       if (selected) this.upsert(selected)
       this.changeDraft(id, draft)
       this.closePrompt()
-      this.picker.nativeElement.focus()
+      if (this.managing) this.home.emit()
+      else this.heading?.nativeElement.focus()
     })
   }
   private changeDraft(id: number | null, draft: PortfolioDraft) {
@@ -228,7 +247,7 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
   }
 
   openPrompt(prompt: Prompt) {
-    this.panel.set(null)
+    this.moreOpen.set(false)
     this.message.set(null)
     if (prompt.kind === 'name') this.nameInput.set(this.current()?.name ?? this.newName())
     this.prompt.set(prompt)
@@ -245,7 +264,7 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
     if (this.busy()) return
     this.closePrompt()
     this.message.set(null)
-    this.picker.nativeElement.focus()
+    this.heading?.nativeElement.focus()
   }
   rename(event: Event) {
     event.preventDefault()
@@ -255,7 +274,7 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
     if (id === null) {
       this.newName.set(name)
       this.closePrompt()
-      this.picker.nativeElement.focus()
+      this.heading?.nativeElement.focus()
       return
     }
     void this.run(async generation => {
@@ -263,7 +282,7 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
       if (this.generation !== generation) return
       this.upsert(summary)
       this.closePrompt()
-      this.picker.nativeElement.focus()
+      this.heading?.nativeElement.focus()
     })
   }
   remove() {
@@ -275,7 +294,7 @@ export class SavedPortfolioComponent implements OnChanges, OnDestroy {
       this.portfolios.update(items => items.filter(item => item.id !== id))
       this.changeDraft(null, emptyDraft())
       this.closePrompt()
-      this.picker.nativeElement.focus()
+      this.heading?.nativeElement.focus()
       this.message.set('deleted')
     })
   }

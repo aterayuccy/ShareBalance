@@ -1,9 +1,9 @@
 <header class="topbar">
   <div class="topbar-inner">
-    <h1 class="brand">
+    <a class="brand" href="/" (click)="navigate('/', $event)">
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
       {{ t.brand }}
-    </h1>
+    </a>
     <div class="menu-wrap" #menuWrap (focusout)="leaveMenu($event)" (keydown.escape)="dismissMenu()">
       <button #menuButton type="button" class="menu-trigger" [class.avatar]="username" [attr.aria-label]="username ? t.accountMenu + ' · ' + username : t.menu" [attr.aria-expanded]="menuOpen" aria-controls="account-menu" (click)="menuOpen = !menuOpen">
         @if (username) { <span aria-hidden="true">{{ initial }}</span> }
@@ -11,7 +11,10 @@
       </button>
       @if (menuOpen) {
         <div class="settings-menu" id="account-menu">
-          <button type="button" class="menu-action" (click)="openAccount()">{{ username ? t.manage : t.access }}</button>
+          @if (username) {
+            <a class="menu-action" href="/portfolio" (click)="navigate('/portfolio', $event)">{{ t.portfolios }}</a>
+          }
+          <button type="button" class="menu-action" (click)="openAccount()">{{ username ? t.manage : t.login }}</button>
           <label class="menu-setting">{{ t.language }}
             <select #language [attr.aria-label]="t.language" [value]="lang" (change)="changeLanguage(language.value)">
               <option value="en">English</option><option value="zh">繁體中文</option>
@@ -32,23 +35,34 @@
   </div>
 </header>
 
-<app-calculator [lang]="lang" [accountId]="accountId" />
+<app-calculator [lang]="lang" [accountId]="accountId" [managing]="page === '/portfolio'"
+    [hidden]="page === '/guide' || (page === '/portfolio' && !accountId)" (home)="navigate('/')" />
 
-<dialog #dialog class="account-dialog" [attr.aria-label]="username ? t.manage : t.access" (cancel)="cancelDialog($event)" (close)="onDialogClosed()">
+@if (page === '/guide') {
+  <app-guide [lang]="lang" (home)="navigate('/')" />
+} @else if (page === '/portfolio' && !accountId) {
+  <main class="portfolio-access">
+    <h1>{{ t.portfolios }}</h1>
+    @if (checkingSession) {
+      <p role="status">{{ t.loading }}</p>
+    } @else {
+      <p>{{ t.signInRequired }}</p>
+      <button class="submit" type="button" (click)="openAccount()">{{ t.login }}</button>
+    }
+  </main>
+} @else if (page === '/') {
+  <footer><a class="guide-link" href="/guide" (click)="navigate('/guide', $event)">{{ t.guide }}</a></footer>
+}
+
+<dialog #dialog class="account-dialog" [attr.aria-label]="username ? t.manage : t.login" (cancel)="cancelDialog($event)" (close)="onDialogClosed()">
   @if (dialogOpen) {
     <div class="dialog-panel">
       <header class="dialog-header">
         @if (username) {
           <div class="account-heading"><span class="avatar" aria-hidden="true">{{ initial }}</span><h2 class="dialog-title">{{ username }}</h2></div>
-        } @else { <h2 class="dialog-title">{{ t.access }}</h2> }
+        } @else { <h2 class="dialog-title">{{ t.login }}</h2> }
         <button class="close" type="button" [attr.aria-label]="t.close" (click)="closeDialog()" [disabled]="busy">×</button>
       </header>
-      @if (!username) {
-        <div class="auth-switch" role="group" [attr.aria-label]="t.access">
-          <button type="button" [attr.aria-pressed]="mode === 'login'" [class.active]="mode === 'login'" (click)="selectMode('login')" [disabled]="busy">{{ t.login }}</button>
-          <button type="button" [attr.aria-pressed]="mode === 'register'" [class.active]="mode === 'register'" (click)="selectMode('register')" [disabled]="busy">{{ t.register }}</button>
-        </div>
-      }
       @if (username && mode === 'account') {
         <div class="account-actions">
           <button type="button" class="action" (click)="selectMode('rename')">{{ t.rename }}</button>
@@ -62,23 +76,24 @@
             @case ('password') { <h3 class="form-title">{{ t.passwordChange }}</h3> }
             @case ('delete') { <h3 class="form-title danger-text">{{ t.remove }}</h3><p class="hint">{{ t.deleteWarning }}</p> }
           }
-          @if (mode === 'login' || mode === 'register' || mode === 'rename') {
+          @if (mode === 'login' || mode === 'rename') {
             <label>{{ mode === 'rename' ? t.newName : t.name }}
               <input required type="text" name="username" [attr.autocomplete]="mode === 'rename' ? 'off' : 'username'" autocapitalize="none" spellcheck="false" />
             </label>
           }
-          @if (mode !== 'register') {
-            <label>{{ mode === 'login' ? t.pass : t.currentPass }}
-              <input type="password" required name="password" autocomplete="current-password" />
-            </label>
-          }
-          @if (mode === 'register' || mode === 'password') {
-            <label>{{ mode === 'register' ? t.pass : t.newPass }}
+          <label>{{ mode === 'login' ? t.pass : t.currentPass }}
+            <input type="password" required name="password" autocomplete="current-password"
+              [attr.aria-describedby]="mode === 'login' ? 'password-rules' : null" />
+          </label>
+          @if (mode === 'password') {
+            <label>{{ t.newPass }}
               <input required type="password" name="newPassword" autocomplete="new-password" aria-describedby="password-rules" />
             </label>
-            <p id="password-rules" class="hint">{{ t.passHint }}</p>
           }
-          <div class="form-actions">
+          @if (mode === 'login' || mode === 'password') {
+            <p id="password-rules" class="hint">@if (mode === 'login') { {{ t.signInHint }}<br> }{{ t.passHint }}</p>
+          }
+          <div class="form-actions" [class.sign-in]="mode === 'login'">
             @if (username) { <button type="button" class="action" (click)="selectMode('account')" [disabled]="busy">{{ t.cancel }}</button> }
             <button type="submit" class="submit" [class.danger]="mode === 'delete'" [disabled]="busy">{{ submitLabel }}</button>
           </div>
