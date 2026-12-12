@@ -15,10 +15,6 @@ button:disabled { opacity: .55; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .actions .primary { margin-inline-end: auto; }
 .danger { color: var(--danger); }
-.manager-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 20px; }
-.manager-header h1 { margin: 0; font-size: clamp(1.4rem, 3vw, 1.85rem); letter-spacing: -.025em; }
-.new { display: inline-flex; align-items: center; gap: .45rem; min-height: 42px; }
-.new span { font-size: 1.15rem; }
 .list { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
 .option { display: flex; width: 100%; align-items: center; gap: 16px; text-align: start; padding: 18px clamp(14px, 2.6vw, 24px); border: 0; border-radius: 0; }
 .option + .option { border-top: 1px solid var(--border); }

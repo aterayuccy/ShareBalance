@@ -39,10 +39,9 @@
     [hidden]="page === '/guide' || (page === '/portfolio' && !accountId)" (home)="navigate('/')" />
 
 @if (page === '/guide') {
-  <app-guide [lang]="lang" (home)="navigate('/')" />
+  <app-guide [lang]="lang" />
 } @else if (page === '/portfolio' && !accountId) {
-  <main class="portfolio-access">
-    <h1>{{ t.portfolios }}</h1>
+  <main class="portfolio-access" [attr.aria-label]="t.portfolios">
     @if (checkingSession) {
       <p role="status">{{ t.loading }}</p>
     } @else {

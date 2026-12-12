@@ -1,11 +1,5 @@
 @if (managing) {
   <section class="manager">
-    <header class="manager-header">
-      <h1 #heading tabindex="-1">{{ t('Portfolio management', '投資組合管理') }}</h1>
-      <button type="button" class="primary new" [disabled]="busy()" (click)="requestSwitch(null)">
-        <span aria-hidden="true">＋</span>{{ t('New portfolio', '新增組合') }}
-      </button>
-    </header>
     @if (!listed() && busy()) {
       <p class="empty" role="status">{{ t('Loading portfolios…', '正在載入組合…') }}</p>
     } @else if (listed()) {

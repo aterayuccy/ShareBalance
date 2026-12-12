@@ -1,11 +1,4 @@
-<main aria-labelledby="guide-title">
-  <header>
-    <h1 id="guide-title">{{ t('User guide', '使用說明') }}</h1>
-    <a href="/" (click)="returnHome($event)">
-      <span aria-hidden="true">←</span>{{ t('Back to calculator', '回到試算頁') }}
-    </a>
-  </header>
-
+<main [attr.aria-label]="t('User guide', '使用說明')">
   <article>
     <section>
       <h2>{{ t('Rebalance your portfolio', '試算股數調整') }}</h2>
